@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
+import { layHet } from '../lib/layHet'
 import { Modal, Input, Select, Textarea, Button } from './ui'
 import { formatVnd } from '../lib/constants'
 import { homNayLocal } from '../lib/ngay'
@@ -48,7 +49,7 @@ export default function OrderForm({ order, customer, customers = [], profiles = 
       .then(({ data }) => setServices(data || []))
     supabase.from('service_packages').select('*').eq('active', true).order('thu_tu')
       .then(({ data }) => setPackages(data || []))
-    supabase.from('contracts').select('*')
+    layHet(() => supabase.from('contracts').select('*').order('id'))   // đủ dòng dù quá 1.000 hợp đồng
       .then(({ data }) => setContracts(data || []))
     if (!isEdit && saoChepTuDonId) {
       Promise.all([

@@ -28,7 +28,6 @@ const timMa = (statuses, tenRe, maMacDinh) => {
   return statuses.some((s) => s.ma === maMacDinh) ? [maMacDinh] : []
 }
 export const maChuaLienHe = (statuses = []) => timMa(statuses, /^chua lien he/, 'chua_lien_he')
-export const maKhNgheMay = (statuses = []) => timMa(statuses, /^kh nghe may/, 'khong_nghe_may')
 // Trạng thái "KH đã gửi báo giá" và "KH hẹn đi đơn"
 export const maCanGoiLai = (statuses = []) =>
   statuses.filter((s) => s.active !== false && /bao gia|hen di don/.test(boDau(s.ten))).map((s) => s.ma)
@@ -67,24 +66,52 @@ export function tinhFollowUpHomNay({ khach = [], maDaChot = [], isAdmin = false,
     (isAdmin || (uids ? uids.has(c.sale_id) : c.sale_id === userId)))
 }
 
-// Đếm số việc cần nhắc cho huy hiệu ở sidebar (tự tải dữ liệu cần thiết)
-export async function demNhacViec(supabase, { isAdmin, userId, me = null }) {
-  const [{ data: khach }, { data: hopDong }, { data: don }, { data: items }, { data: baoCao }, { data: tt }, { data: logs }, { data: ps }] = await Promise.all([
-    layHet(() => supabase.from('customers').select('id, sale_id, trang_thai_cham_soc, ngay_cham_soc_tiep_theo, ngay_lien_he_gan_nhat, created_at').order('id')),
-    supabase.from('contracts').select('*').eq('trang_thai', 'hieu_luc'),
-    supabase.from('orders').select('*').neq('trang_thai', 'huy'),
+// Tải dữ liệu nhắc việc dùng chung cho trang Checklist và huy hiệu số việc ở menu:
+// hợp đồng đang hiệu lực, đơn (trừ huỷ), dịch vụ trong đơn, báo cáo ADS, trạng thái khách, nhật ký "Đổi trạng thái".
+// Mọi bảng đều qua layHet → đủ dòng (trước đây nhật ký bị Supabase cắt ở 1.000 dòng dù xin 5.000).
+export async function taiDuLieuNhacViec(supabase) {
+  const [{ data: hopDong }, { data: don }, { data: items }, { data: baoCao }, { data: statuses }, { data: logs }] = await Promise.all([
+    layHet(() => supabase.from('contracts').select('*').eq('trang_thai', 'hieu_luc').order('id')),
+    layHet(() => supabase.from('orders').select('*').neq('trang_thai', 'huy').order('id')),
     layHet(() => supabase.from('order_items').select('order_id, ten_dich_vu').order('id')),
-    supabase.from('ads_bao_cao').select('contract_id, ngay_bao_cao'),   // chưa chạy SQL thì trả rỗng, không sao
+    layHet(() => supabase.from('ads_bao_cao').select('*').order('id')),   // chưa chạy SQL thì trả rỗng, không sao
     supabase.from('customer_statuses').select('ma, ten, la_chot, active'),
-    supabase.from('customer_logs').select('customer_id, hanh_dong, created_at').eq('hanh_dong', 'Đổi trạng thái').order('created_at', { ascending: false }).limit(5000),
+    layHet(() => supabase.from('customer_logs').select('customer_id, hanh_dong, created_at')
+      .eq('hanh_dong', 'Đổi trạng thái').order('created_at', { ascending: false }).order('id')),
+  ])
+  return { hopDong: hopDong || [], don: don || [], items: items || [], baoCao: baoCao || [], statuses: statuses || [], logs: logs || [] }
+}
+
+// Đếm số việc cần nhắc cho huy hiệu ở menu, từ dữ liệu đã có (trang Checklist đưa luôn dữ liệu nó vừa tải, khỏi tải lại).
+// khach chỉ cần: id, sale_id, trang_thai_cham_soc, ngay_cham_soc_tiep_theo, ngay_lien_he_gan_nhat, created_at
+export function demViecCan({ khach = [], hopDong = [], don = [], items = [], baoCao = [], statuses = [], logs = [], profiles = [], isAdmin, userId, me = null }) {
+  const uids = me ? nhanSuXemDuoc(me, profiles) : null
+  const r = tinhNhacViec({ khach, hopDong, don, items, baoCao, isAdmin: uids === null && me ? true : isAdmin, userId, uids: me ? uids : null })
+  const maDaChot = statuses.filter((s) => s.la_chot && s.active !== false).map((s) => s.ma)
+  const followUp = tinhFollowUpHomNay({ khach, maDaChot, isAdmin: me && uids === null ? true : isAdmin, userId, uids: me ? uids : null }).length
+  const canGoiLai = tinhCanGoiLai({ khach, logs, statuses, isAdmin: me && uids === null ? true : isAdmin, userId, uids: me ? uids : null }).length
+  return { followUp, canGoiLai, baoCaoAds: r.baoCaoAds.length, tong: followUp + canGoiLai + r.baoCaoAds.length }
+}
+
+// Huy hiệu ở menu: khi chuyển sang trang `trang`, App có nên tự đếm lại không, và chờ bao lâu (ms). null = không đếm.
+// lanDem = { uid, luc }: lần đếm gần nhất là cho ai, lúc nào.
+//  - Chưa có hồ sơ người dùng, hoặc đang ở Checklist (trang đó tự đưa số sang) → không đếm.
+//  - Đã đếm cho đúng người này chưa quá 2 phút → không đếm.
+//  - Người khác vừa đăng nhập / chưa đếm lần nào → đếm ngay; còn lại chờ 3 giây cho trang mới tải xong trước.
+export const DEM_LAI_SAU_MS = 2 * 60 * 1000
+export function choDemLai({ trang, lanDem, uid, bayGio = Date.now() }) {
+  if (!uid || trang === 'checklist') return null
+  const cungNguoi = lanDem?.uid === uid
+  if (cungNguoi && bayGio - lanDem.luc < DEM_LAI_SAU_MS) return null
+  return cungNguoi ? 3000 : 0
+}
+
+// Tự tải rồi đếm (dùng cho huy hiệu khi không ở trang Checklist)
+export async function demNhacViec(supabase, { isAdmin, userId, me = null }) {
+  const [{ data: khach }, du, { data: profiles }] = await Promise.all([
+    layHet(() => supabase.from('customers').select('id, sale_id, trang_thai_cham_soc, ngay_cham_soc_tiep_theo, ngay_lien_he_gan_nhat, created_at').order('id')),
+    taiDuLieuNhacViec(supabase),
     layNhanSu(),
   ])
-  const k = khach || []
-  const uids = me ? nhanSuXemDuoc(me, ps || []) : null
-  const statuses = tt || []
-  const r = tinhNhacViec({ khach: k, hopDong: hopDong || [], don: don || [], items: items || [], baoCao: baoCao || [], isAdmin: uids === null && me ? true : isAdmin, userId, uids: me ? uids : null })
-  const maDaChot = statuses.filter((s) => s.la_chot && s.active !== false).map((s) => s.ma)
-  const followUp = tinhFollowUpHomNay({ khach: k, maDaChot, isAdmin: me && uids === null ? true : isAdmin, userId, uids: me ? uids : null }).length
-  const canGoiLai = tinhCanGoiLai({ khach: k, logs: logs || [], statuses, isAdmin: me && uids === null ? true : isAdmin, userId, uids: me ? uids : null }).length
-  return { followUp, canGoiLai, baoCaoAds: r.baoCaoAds.length, tong: followUp + canGoiLai + r.baoCaoAds.length }
+  return demViecCan({ khach: khach || [], ...du, profiles: profiles || [], isAdmin, userId, me })
 }

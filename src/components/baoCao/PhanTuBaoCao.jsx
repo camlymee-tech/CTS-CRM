@@ -1,6 +1,5 @@
 // Các thẻ, thanh tiến độ và bảng hiển thị của trang Báo cáo (chỉ hiển thị, số liệu tính ở lib/baoCao.js).
-import { hienPt2 } from '../../lib/dashboardXlsx'
-import { mauThanh, mauChu } from '../../lib/baoCao'
+import { hienPt2, mauThanh, mauChu } from '../../lib/baoCao'
 
 export function Thanh({ pt, className = '' }) {
   return (

@@ -7,6 +7,7 @@ import { TINH_THANH } from '../lib/constants'
 import { maChuaLienHe } from '../lib/nhacViec'
 import { laQuanLy } from '../lib/quyen'
 import { chuanSo } from '../lib/sdt'
+import { loiDeHieu } from '../lib/loi'
 
 const boDau = (t = '') => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/\s+/g, ' ').trim()
 const chuan = (v) => String(v ?? '').trim()
@@ -153,7 +154,7 @@ export default function TaiKhachLenModal({ profiles, currentProfile, onClose, on
       // Lỗi cả nhóm → thử từng dòng để biết dòng nào lỗi
       for (const r of nhom) {
         const { error: e1 } = await supabase.from('customers').insert(r.payload)
-        if (e1) loiThem.push({ stt: r.stt, ten: r.ten, loi: e1.message.includes('SDT_TRUNG') ? 'SĐT trùng khách ĐÃ CHỐT' : e1.message })
+        if (e1) loiThem.push({ stt: r.stt, ten: r.ten, loi: e1.message.includes('SDT_TRUNG') ? 'SĐT trùng khách ĐÃ CHỐT' : loiDeHieu(e1) })
         else them += 1
       }
     }

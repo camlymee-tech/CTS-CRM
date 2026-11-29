@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CircleCheck, Circle, Lock, ClipboardCheck, ExternalLink, Plus, Pencil, Trash2, ChevronLeft } from 'lucide-react'
 import { supabase } from '../supabaseClient'
+import { layHet } from '../lib/layHet'
 import { layNhanSu } from '../lib/nhanSu'
 import { laAdmin, laQuanLy, locNhanSu } from '../lib/quyen'
 import { Button, Input, Select, Textarea, Modal } from './ui'
@@ -24,7 +25,7 @@ export default function DaoTaoPage({ currentProfile }) {
   async function load() {
     const [b, t, p] = await Promise.all([
       supabase.from('dao_tao_bai').select('*').order('ngay').order('thu_tu'),
-      supabase.from('dao_tao_tien_do').select('user_id, bai_id, xong_luc'),
+      layHet(() => supabase.from('dao_tao_tien_do').select('user_id, bai_id, xong_luc').order('user_id').order('bai_id')),   // đủ dòng: số người × số bài
       layNhanSu(),
     ])
     setBai(b.data || []); setTienDo(t.data || []); setProfiles(p.data || [])

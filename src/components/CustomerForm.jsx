@@ -6,6 +6,7 @@ import { useTrangThai } from '../lib/StatusContext'
 import { TINH_THANH } from '../lib/constants'
 import { chuanSo } from '../lib/sdt'
 import { loiDeHieu } from '../lib/loi'
+import { layNhanSu } from '../lib/nhanSu'
 
 export default function CustomerForm({ customer, profiles, currentProfile, onClose, onSaved, onTaiFile }) {
   const { options: TRANG_THAI, tenTrangThai, classTrangThai, maTaoDon } = useTrangThai()
@@ -58,7 +59,8 @@ export default function CustomerForm({ customer, profiles, currentProfile, onClo
       setKhachTrung(trung ? { ...(trung.thong_tin || {}), id: trung.id, daChot: trung.da_chot, xemDuoc: trung.xem_duoc, soHoSo: ds.length } : null)
       const sid = trung?.thong_tin?.sale_id
       if (sid && !saleList[sid]) {
-        const { data: p } = await supabase.from('profiles').select('id, full_name').eq('id', sid).single()
+        const { data: dsNhanSu } = await layNhanSu()
+        const p = (dsNhanSu || []).find((x) => x.id === sid)
         if (p) setSaleList((old) => ({ ...old, [p.id]: p.full_name }))
       }
       setDangKiemTra(false)

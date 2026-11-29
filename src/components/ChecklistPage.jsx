@@ -12,7 +12,7 @@ import MucTieuNgay from './MucTieuNgay'
 import { useTrangThai } from '../lib/StatusContext'
 import { homNayLocal, dinhDangNgay } from '../lib/ngay'
 import { moTaHanBaoCao, CHU_KY_BAO_CAO } from '../lib/baoCaoAds'
-import { tinhNhacViec, tinhCanGoiLai, tinhFollowUpHomNay, SO_NGAY_GOI_LAI } from '../lib/nhacViec'
+import { tinhNhacViec, tinhCanGoiLai, tinhFollowUpHomNay, SO_NGAY_GOI_LAI, taiDuLieuNhacViec, demViecCan } from '../lib/nhacViec'
 
 export default function ChecklistPage({ currentProfile, onDoiViec }) {
   const { tenTrangThai, classTrangThai, maDaChot, statuses } = useTrangThai()
@@ -27,6 +27,7 @@ export default function ChecklistPage({ currentProfile, onDoiViec }) {
   const [itemsDon, setItemsDon] = useState([])
   const [baoCao, setBaoCao] = useState([])
   const [logsDoiTT, setLogsDoiTT] = useState([])
+  const [statusesDb, setStatusesDb] = useState([])   // trạng thái đọc thẳng từ database (để đếm số việc cho menu)
   const [ghiBaoCao, setGhiBaoCao] = useState(null)   // dòng nhắc báo cáo ADS đang mở cửa sổ ghi nhận
   const [taiKy, setTaiKy] = useState(null)   // { khach, muc } đang mở form tái ký
 
@@ -38,20 +39,26 @@ export default function ChecklistPage({ currentProfile, onDoiViec }) {
 
   async function load() {
     setLoading(true)
-    const [{ data: c }, { data: p }, { data: hd }, { data: dn }, { data: it }, { data: bc }, { data: lg }] = await Promise.all([
+    const [{ data: c }, { data: p }, du] = await Promise.all([
       layHet(() => supabase.from('customers').select('*').order('ngay_cham_soc_tiep_theo').order('id')),
       layNhanSu(),
-      supabase.from('contracts').select('*').eq('trang_thai', 'hieu_luc'),
-      supabase.from('orders').select('*').neq('trang_thai', 'huy'),
-      layHet(() => supabase.from('order_items').select('order_id, ten_dich_vu').order('id')),
-      supabase.from('ads_bao_cao').select('*'),   // chưa chạy SQL thì rỗng
-      supabase.from('customer_logs').select('customer_id, hanh_dong, created_at').eq('hanh_dong', 'Đổi trạng thái').order('created_at', { ascending: false }).limit(5000),
+      taiDuLieuNhacViec(supabase),   // hợp đồng, đơn, báo cáo ADS, nhật ký đổi trạng thái — đủ dòng
     ])
     setCustomers(c || []); setProfiles(p || [])
-    setHopDong(hd || []); setDon(dn || []); setItemsDon(it || []); setBaoCao(bc || []); setLogsDoiTT(lg || [])
+    setHopDong(du.hopDong); setDon(du.don); setItemsDon(du.items); setBaoCao(du.baoCao); setLogsDoiTT(du.logs)
+    setStatusesDb(du.statuses)
     setLoading(false)
-    onDoiViec?.()   // báo App cập nhật huy hiệu số việc cần nhắc
   }
+
+  // Đưa số việc cần nhắc cho huy hiệu ở menu, tính từ dữ liệu vừa tải (App khỏi tải lại lần nữa).
+  // Chờ có hồ sơ người dùng: lúc mới đăng nhập trang này có thể mở trước khi hồ sơ tải xong.
+  useEffect(() => {
+    if (loading || !currentProfile?.id) return
+    onDoiViec?.(demViecCan({
+      khach: customers, hopDong, don, items: itemsDon, baoCao, statuses: statusesDb, logs: logsDoiTT, profiles,
+      isAdmin: laAdmin(currentProfile), userId: currentProfile.id, me: currentProfile,
+    }))
+  }, [loading, currentProfile, customers, hopDong, don, itemsDon, baoCao, statusesDb, logsDoiTT, profiles, onDoiViec])
 
   const uids = useMemo(() => nhanSuXemDuoc(currentProfile, profiles), [currentProfile, profiles])
   const dsPhong = useMemo(() => [...new Set(profiles.filter((p) => !laAdmin(p) && p.phong_ban).map((p) => p.phong_ban))].sort((a, b) => a.localeCompare(b, 'vi')), [profiles])

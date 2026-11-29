@@ -8,10 +8,9 @@ import { Select, Input } from './ui'
 import { useTrangThai } from '../lib/StatusContext'
 import { homNayLocal } from '../lib/ngay'
 import { SO_NGAY_GOI_LAI } from '../lib/nhacViec'
-import { hienPt2 } from '../lib/dashboardXlsx'
 import { xuatBangXlsx } from '../lib/baoCaoXlsx'
 import { laAdmin, laQuanLy, laSale } from '../lib/quyen'
-import { tinhBaoCao, duLieuExcel, tiLeChot, tb1, mauChu } from '../lib/baoCao'
+import { tinhBaoCao, duLieuExcel, tiLeChot, tb1, mauChu, hienPt2 } from '../lib/baoCao'
 import { Thanh, Vong, TheKpi, BangChiTietPhong, BangMucTieuPhong } from './baoCao/PhanTuBaoCao'
 
 const TABS = [
