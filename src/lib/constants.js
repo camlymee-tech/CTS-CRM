@@ -30,23 +30,6 @@ export const NGUON_KHACH_OPTIONS = [
   { value: 'khac', label: 'Khác' },
 ]
 
-export const TRANG_THAI_OPTIONS = [
-  { value: 'chua_lien_he', label: 'Chưa liên hệ', className: 'bg-slate-100 text-slate-600' },
-  { value: 'khong_nghe_may', label: 'Không nghe máy', className: 'bg-orange-100 text-orange-700' },
-  { value: 'dang_tu_van', label: 'Đang tư vấn', className: 'bg-amber-100 text-amber-700' },
-  { value: 'da_ky', label: 'Chốt hợp đồng', className: 'bg-emerald-100 text-emerald-700' },
-  { value: 'dang_trien_khai', label: 'Đang triển khai', className: 'bg-teal-50 text-teal-600' },
-  { value: 'hoan_thanh', label: 'Hoàn thành dịch vụ', className: 'bg-violet-100 text-violet-700' },
-  { value: 'tu_choi', label: 'Từ chối / Ngừng', className: 'bg-rose-100 text-rose-600' },
-]
-
-export const TRANG_THAI_DON_OPTIONS = [
-  { value: 'moi', label: 'Mới chốt', className: 'bg-coral-50 text-coral-600' },
-  { value: 'dang_xu_ly', label: 'Đang triển khai', className: 'bg-teal-50 text-teal-600' },
-  { value: 'hoan_thanh', label: 'Hoàn thành', className: 'bg-emerald-100 text-emerald-700' },
-  { value: 'huy', label: 'Đã huỷ', className: 'bg-slate-100 text-slate-500' },
-]
-
 export const LOAI_TUONG_TAC_OPTIONS = [
   { value: 'goi_dien', label: 'Gọi điện' },
   { value: 'nhan_tin', label: 'Nhắn tin' },
@@ -64,32 +47,6 @@ export function labelOf(options, value) {
 export function classOf(options, value) {
   return options.find((o) => o.value === value)?.className ?? DA_AN[value]?.className ?? 'bg-slate-100 text-slate-600'
 }
-
-// Đã từng ký hợp đồng (dùng để loại khỏi danh sách cần chăm sóc)
-export const TT_DA_KY = ['da_ky', 'dang_trien_khai', 'hoan_thanh']
-
-// Phễu: mỗi trạng thái chỉ nằm ở ĐÚNG MỘT bước, không cộng dồn
-export const PHEU_BUOC = [
-  { value: 'chua_lien_he',    label: 'Chưa liên hệ' },
-  { value: 'khong_nghe_may',  label: 'Không nghe máy' },
-  { value: 'dang_tu_van',     label: 'Đang tư vấn' },
-  { value: 'da_ky',           label: 'Chốt hợp đồng' },
-  { value: 'dang_trien_khai', label: 'Đang triển khai' },
-  { value: 'hoan_thanh',      label: 'Hoàn thành dịch vụ' },
-]
-// Rơi khỏi phễu, thống kê riêng
-export const PHEU_ROI = 'tu_choi'
-
-// Data do người khác giao cho sale (không tính data sale tự nhập / tự nhận)
-export function laDataDuocChia(c) {
-  return !!c.nguoi_chia && c.nguoi_chia !== c.sale_id
-}
-
-export const TRANG_THAI_HD_OPTIONS = [
-  { value: 'hieu_luc', label: 'Còn hiệu lực', className: 'bg-emerald-100 text-emerald-700' },
-  { value: 'het_han', label: 'Hết hạn', className: 'bg-slate-100 text-slate-600' },
-  { value: 'da_huy', label: 'Đã huỷ', className: 'bg-rose-100 text-rose-600' },
-]
 
 export function formatVnd(n) {
   return new Intl.NumberFormat('vi-VN').format(Number(n) || 0) + ' đ'

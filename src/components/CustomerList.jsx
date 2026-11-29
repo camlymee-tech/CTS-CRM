@@ -1,12 +1,12 @@
 // Trang Khách hàng: thẻ đếm theo trạng thái, bộ lọc, thanh thao tác (chia / xoá / Excel / cột), bảng khách.
 // Bộ lọc: khachHang/BoLocKhach · một dòng bảng: khachHang/DongKhach · logic lọc / Excel: lib/danhSachKhach.
-import { layHet } from '../lib/layHet'
+import { layHet, loiDauTien } from '../lib/layHet'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Trash2, Settings2, ListPlus, Columns3, Download, UserRoundCheck } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { layNhanSu } from '../lib/nhanSu'
 import { loiDeHieu } from '../lib/loi'
-import { Button, Phantrang } from './ui'
+import { Button, Phantrang, CanhBaoTaiThieu } from './ui'
 import CustomerForm from './CustomerForm'
 import CustomerDetail from './CustomerDetail'
 import OrderForm from './OrderForm'
@@ -88,6 +88,7 @@ export default function CustomerList({ currentProfile }) {
   const [phoneHits, setPhoneHits] = useState({ q: '', ds: [] })   // kết quả tra cứu SĐT, kèm chuỗi đã tra
   const [profiles, setProfiles] = useState([])
   const [loading, setLoading] = useState(true)
+  const [loiTai, setLoiTai] = useState(null)   // tải lỗi giữa chừng → danh sách / các cột có thể thiếu
   const [boLoc, setBoLoc] = useState(BO_LOC_TRONG)
   const [trang, setTrang] = useState(1)
   // Đổi bộ lọc → quay về trang 1
@@ -157,12 +158,15 @@ export default function CustomerList({ currentProfile }) {
   async function loadCustomers() {
     setLoading(true)
     setDangTaiCot(true)
+    setLoiTai(null)
     // Tóm tắt nhật ký / chăm sóc và đơn hàng tải song song với danh sách khách
     const dangTaiThem = Promise.all([
       taiTomTatKhach(),
       layHet(() => supabase.from('orders').select('customer_id, gia_tri, trang_thai').order('id')),
     ])
-    const { data } = await layHet(() => supabase.from('customers').select('*').order('created_at', { ascending: false }).order('id'))
+    const kqKhach = await layHet(() => supabase.from('customers').select('*').order('created_at', { ascending: false }).order('id'))
+    const data = kqKhach.data
+    setLoiTai(kqKhach.error)
     setCustomers(data || [])
     setLoading(false)
     // Lần tải đầu: mở trang bằng link có mã hồ sơ (…/#/khach-hang/<id>) → mở hồ sơ đó nếu người xem được phép thấy khách
@@ -175,9 +179,10 @@ export default function CustomerList({ currentProfile }) {
     }
     // Cột "Cập nhật gần nhất", "Trao đổi gần nhất", số lượt chăm sóc và "Tổng doanh thu"
     try {
-      const [tt, { data: dh }] = await dangTaiThem
+      const [tt, kqDon] = await dangTaiThem
       setTomTat(tt)
-      setDonHang(dh || [])
+      setDonHang(kqDon.data || [])
+      setLoiTai((cu) => cu || loiDauTien(tt, kqDon))   // giữ lỗi tải danh sách khách nếu đã có
     } finally {
       setDangTaiCot(false)   // lỗi mạng cũng mở lại nút, không khoá mãi
     }
@@ -330,6 +335,8 @@ export default function CustomerList({ currentProfile }) {
           </Button>
         </div>
       </header>
+
+      {!loading && <CanhBaoTaiThieu loi={loiTai} onTaiLai={loadCustomers} className="mx-8 mt-4" />}
 
       <div className="grid gap-3 px-8 pt-6" style={{ gridTemplateColumns: `repeat(${Math.min(TRANG_THAI.length + 1, 8)}, minmax(0, 1fr))` }}>
         <StatCard

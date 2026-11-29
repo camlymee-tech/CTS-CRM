@@ -12,3 +12,7 @@ export async function layHet(taoQuery, toiDa = 200000) {
   }
   return { data: tat, error: null }
 }
+
+// Lỗi đầu tiên trong các kết quả tải ({ data, error }), không có thì null.
+// Dùng để báo "chưa tải đủ dữ liệu" — layHet lỗi giữa chừng vẫn trả phần đã tải, nhìn như đủ mà thực ra thiếu.
+export const loiDauTien = (...ketQua) => ketQua.find((r) => r?.error)?.error || null

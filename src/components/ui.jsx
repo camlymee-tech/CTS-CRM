@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { X } from 'lucide-react'
+import { loiDeHieu } from '../lib/loi'
 
 export function Button({ variant = 'primary', className = '', children, ...props }) {
   const base = 'inline-flex items-center justify-center gap-2 rounded-xl text-sm font-medium px-4 py-2.5 transition disabled:opacity-50 disabled:cursor-not-allowed'
@@ -51,6 +52,19 @@ export function Select({ label, className = '', children, ...props }) {
         {children}
       </select>
     </label>
+  )
+}
+
+// Khung báo tải dữ liệu bị lỗi (mạng chập chờn…): số liệu trên trang có thể thiếu. loi = null thì không hiện gì.
+export function CanhBaoTaiThieu({ loi, onTaiLai, className = '' }) {
+  if (!loi) return null
+  return (
+    <div role="alert" className={`flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 ${className}`}>
+      <span className="flex-1">
+        <b>Chưa tải đủ dữ liệu</b> — số liệu bên dưới có thể bị thiếu. <span className="text-amber-700">({loiDeHieu(loi)})</span>
+      </span>
+      <Button variant="secondary" onClick={onTaiLai} className="px-3 py-1.5">Tải lại</Button>
+    </div>
   )
 }
 

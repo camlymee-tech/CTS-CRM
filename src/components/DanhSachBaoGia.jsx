@@ -26,7 +26,8 @@ export default function DanhSachBaoGia({ customerId, currentProfile, lamMoi = 0,
     if (error) alert('Không tải được báo giá: ' + loiDeHieu(error))
     setDs(data || []); setDang(false); onDem?.((data || []).length)
   }
-  useEffect(() => { tai() }, [customerId, lamMoi]) // eslint-disable-line
+  // oxlint-disable-next-line react-hooks/exhaustive-deps, react/set-state-in-effect -- tải lại khi đổi khách hoặc vừa lưu báo giá
+  useEffect(() => { tai() }, [customerId, lamMoi])
 
   async function xoa(b) {
     if (!window.confirm(`Xoá báo giá "${b.ten || TEN_DV[b.loai]}"? Không khôi phục được.`)) return

@@ -1,17 +1,16 @@
 // Trang Báo cáo: bộ lọc + hiển thị. Toàn bộ số liệu tính trong lib/baoCao.js (tinhBaoCao, duLieuExcel).
-import { layHet } from '../lib/layHet'
+import { layHet, loiDauTien } from '../lib/layHet'
 import { useEffect, useMemo, useState } from 'react'
 import { Download, Users, Trophy, PhoneCall, Hourglass, MessageCircle, UserPlus, AlertTriangle } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { layNhanSu } from '../lib/nhanSu'
-import { Select, Input } from './ui'
+import { Select, Input, CanhBaoTaiThieu } from './ui'
 import { useTrangThai } from '../lib/StatusContext'
 import { homNayLocal } from '../lib/ngay'
 import { SO_NGAY_GOI_LAI } from '../lib/nhacViec'
-import { hienPt2 } from '../lib/dashboardXlsx'
 import { xuatBangXlsx } from '../lib/baoCaoXlsx'
 import { laAdmin, laQuanLy, laSale } from '../lib/quyen'
-import { tinhBaoCao, duLieuExcel, tiLeChot, tb1, mauChu } from '../lib/baoCao'
+import { tinhBaoCao, duLieuExcel, tiLeChot, tb1, mauChu, hienPt2 } from '../lib/baoCao'
 import { Thanh, Vong, TheKpi, BangChiTietPhong, BangMucTieuPhong } from './baoCao/PhanTuBaoCao'
 
 const TABS = [
@@ -34,6 +33,7 @@ export default function BaoCaoPage({ currentProfile }) {
   const [locSale, setLocSale] = useState('')
   const [locPhong, setLocPhong] = useState('')
   const [loading, setLoading] = useState(true)
+  const [loiTai, setLoiTai] = useState(null)   // tải lỗi giữa chừng → số liệu báo cáo có thể thiếu
   const [customers, setCustomers] = useState([])
   const [profiles, setProfiles] = useState([])
   const [cs, setCs] = useState([])          // lượt chăm sóc
@@ -43,6 +43,7 @@ export default function BaoCaoPage({ currentProfile }) {
 
   async function load() {
     setLoading(true)
+    setLoiTai(null)
     const chiCuaMinh = laSale(currentProfile)
     const truyVanProfiles = layNhanSu()
     // Sale không xem trực tiếp được khách/nhật ký của đồng nghiệp: dùng hàm team_* (chỉ trả số liệu, không có tên/SĐT khách)
@@ -62,6 +63,7 @@ export default function BaoCaoPage({ currentProfile }) {
       layHet(() => supabase.from('muc_tieu_so').select('user_id, ngay, loai, muc_tieu').order('user_id').order('ngay').order('loai')),
       layHet(() => supabase.from('muc_tieu_ngay').select('user_id, ngay, customer_id').order('user_id').order('ngay').order('customer_id')),
     ])
+    setLoiTai(loiDauTien(a, b, c, d, e, f))
     setCustomers(a.data || []); setProfiles(b.data || []); setCs(c.data || [])
     setLogs(d.data || []); setSoMt(e.data || []); setChonMt(f.data || [])
     setLoading(false)
@@ -131,6 +133,8 @@ export default function BaoCaoPage({ currentProfile }) {
             <Download size={15} /> Tải Excel
           </button>
         </div>
+
+        {!loading && <CanhBaoTaiThieu loi={loiTai} onTaiLai={load} className="mx-8 mt-4" />}
 
         {loading ? (
           <p className="py-16 text-center text-ink-400">Đang tải...</p>

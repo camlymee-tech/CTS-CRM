@@ -168,29 +168,6 @@ export function khungXNK(st, kq, loai, order = false) {
 
 export const TEN_DV = { order: 'ORDER', mua_ban: 'MUA BÁN', van_chuyen: 'VẬN CHUYỂN', uy_thac: 'UỶ THÁC XUẤT NHẬP KHẨU' }
 
-// Khung báo giá Mua bán (cùng kiểu bảng STT / Nội dung / ĐVT / Số lượng / Đơn giá / Thành tiền với 2 dịch vụ kia).
-// sl / dg: số, hoặc {sp: số thứ tự sản phẩm, k: tên trường, tp: cho số lẻ}
-export function khungMuaBan(st, kq) {
-  return st.sp.map((p, i) => {
-    const d = kq.dong[i]
-    const f = (k, tp) => ({ sp: i, k, tp })
-    const rows = [
-      { loai: 'dong', stt: 'I', nd: `Tiền hàng (tỷ giá ${so(st.tyGia).toLocaleString('vi-VN')} đ/tệ)`, dvt: 'Tệ', sl: f('sl'), dg: f('dg', 1), t: d.G, dam: 1 },
-      { loai: 'dong', stt: 'II', nd: 'Phí mua hàng', pct: so(st.phiMua), dvt: '%', sl: d.G, dg: so(st.phiMua), dgPct: 1, t: d.I, dam: 1 },
-      { loai: 'dong', stt: 'III', nd: 'Cước vận chuyển', dvt: 'Lô', sl: 1, dg: f('cuoc'), t: d.J, dam: 1 },
-      { loai: 'tong', stt: 'IV', nd: 'Tổng trước thuế (I + II + III)', t: d.L },
-      { loai: 'dong', stt: 'V', nd: 'Thuế VAT hàng hoá', dvt: '%', sl: d.G, dg: so(st.vatHang), dgPct: 1, t: d.H, dam: 1 },
-      { loai: 'dong', stt: 'VI', nd: 'Thuế VAT phí dịch vụ và vận chuyển', dvt: '%', sl: d.I + d.J, dg: so(st.vatVC), dgPct: 1, t: d.K, dam: 1 },
-      { loai: 'tong', stt: 'VII', nd: 'Tổng tiền thuế (V + VI)', t: d.M },
-      { loai: 'tong', stt: 'VIII', nd: 'Tổng tiền phải thanh toán (IV + VII)', t: d.N, lon: 1 },
-      { loai: 'tong', stt: '', nd: 'Giá 1 sản phẩm', t: d.O, nhat: 1 },
-      { loai: 'dong', stt: '', nd: 'Giá khách mong muốn (1 sản phẩm)', dvt: 'Lô', sl: 1, dg: f('mong'), t: d.mong || null },
-      { loai: 'tong', stt: '', nd: 'Chênh lệch (giá thực tế - giá khách mong muốn)', t: d.chenh, nhat: 1 },
-    ]
-    return { ten: p.ten || `Sản phẩm ${i + 1}`, rows }
-  })
-}
-
 // ============ BÁO GIÁ ORDER: giá xưởng → khai thuế → vận chuyển → giá về tay ============
 export const SP_ORDER = () => ({
   ten: '', link: '', can: '', khoi: '', sl: '', dg: '', ship: '',

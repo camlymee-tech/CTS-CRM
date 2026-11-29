@@ -2,8 +2,10 @@
 // Mọi công thức giữ nguyên như khi còn nằm trong BaoCaoPage.jsx.
 import { homNayLocal, ngayLocal, dinhDangNgay } from './ngay'
 import { maChuaLienHe, tinhCanGoiLai, SO_NGAY_GOI_LAI } from './nhacViec'
-import { hienPt2 } from './dashboardXlsx'
 import { laAdmin, laLeader, laQuanLy } from './quyen'
+
+// Tỷ lệ 0..1 → "12,34%" (2 số lẻ, kiểu Việt Nam); để trống thì trả chuỗi rỗng
+export const hienPt2 = (v) => (v === '' || v === null || v === undefined ? '' : `${new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v * 100)}%`)
 
 const pad = (n) => String(n).padStart(2, '0')
 const ymd = homNayLocal

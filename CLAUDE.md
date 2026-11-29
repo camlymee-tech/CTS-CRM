@@ -21,7 +21,7 @@ không tự ý refactor lớn. Mọi chữ hiện cho người dùng viết bằ
 | Ngày "hôm nay", định dạng ngày, cộng ngày/tháng | `src/lib/ngay.js` (`homNayLocal`, `ngayLocal`, `gioNgay`, `dinhDangNgay`, `congNgay`, `congThang`, `soNgayGiua`) | `new Date().toISOString().slice(0, 10)` — đó là giờ UTC, trước 7h sáng ra ngày hôm qua |
 | Hiện lỗi cho người dùng | `loiDeHieu(error)` trong `src/lib/loi.js` | hiện thẳng `error.message` (tiếng Anh của database) |
 | Danh sách nhân sự | `layNhanSu()` trong `src/lib/nhanSu.js` (nhớ tạm 1 phút) | `supabase.from('profiles').select(...)` ở từng trang |
-| Lấy hơn 1.000 dòng | `layHet(() => query)` trong `src/lib/layHet.js` | gọi thẳng (Supabase cắt ở 1.000 dòng, mất dữ liệu không báo) |
+| Lấy hơn 1.000 dòng | `layHet(() => query)` trong `src/lib/layHet.js` (query phải có `.order` theo cột không trùng, vd. `id`) | gọi thẳng, hoặc `.limit(5000)` — Supabase vẫn chỉ trả 1.000 dòng, mất dữ liệu không báo |
 | Trạng thái khách (tên, màu, khách chung, đã chốt…) | `useTrangThai()` trong `src/lib/StatusContext.jsx` (phần tải dữ liệu ở `StatusProvider.jsx`) | viết cứng mã trạng thái |
 
 Đang sửa file nào mà thấy chỗ viết tay như cột "Đừng" thì đổi sang hàm dùng chung luôn (gom dần, không làm đợt lớn).
@@ -50,12 +50,16 @@ Deploy bằng cách dán code vào Supabase Dashboard → Edge Functions.
 - `src/App.jsx` — đăng nhập + chuyển trang. Trang đang mở ghi trên địa chỉ web dạng `#/khach-hang` (bảng `DUONG_DAN`),
   hồ sơ khách là `#/khach-hang/<id>`. Chỉ đọc hash bắt đầu bằng `#/` — đừng đụng hash khác (link đặt lại mật khẩu của
   Supabase dùng `#access_token=…`). Mỗi trang nạp bằng `React.lazy` (chỉ tải khi mở). Menu ở `src/components/Sidebar.jsx`.
+  App chỉ vẽ các trang khi đã tải xong hồ sơ người đăng nhập → trong trang `currentProfile` luôn có (không null);
+  không tải được hồ sơ thì App hiện màn báo lỗi có nút Thử lại / Đăng xuất.
 - Trang đang dùng: Checklist (`ChecklistPage`, `MucTieuNgay`), Khách hàng (`CustomerList` + `khachHang/`, hồ sơ
   `CustomerDetail` + `hoSoKhach/` mỗi tab một file, `CustomerForm`, `TaiKhachLenModal`, `ChiaKhachModal`, `OrderForm`),
   Báo cáo (`BaoCaoPage` + `baoCao/`, số liệu tính ở `lib/baoCao.js`), Tính giá bán (`BaoGiaPage`),
   Tài liệu, Đào tạo, Thông báo, Nhân sự (`TeamPage`, chỉ admin/leader).
 - Trang Khách hàng tải hết khách rồi lọc / phân trang trên trình duyệt (~3.500 khách vẫn nhanh). Cột nhật ký / chăm sóc gần
   nhất + số lượt lấy qua `lib/tomTatKhach.js` (hàm DB `tom_tat_khach`, migration 49 — chưa chạy thì tự tải cách cũ).
+- Nhắc việc (trang Checklist + số trên menu): dữ liệu tải bằng `taiDuLieuNhacViec`, đếm bằng `demViecCan` (`lib/nhacViec.js`).
+  Checklist tải xong tự đưa số sang App; App chỉ tự đếm lại khi chuyển trang và lần đếm trước đã quá 2 phút.
 - Trang lớn thì tách: file trang giữ state + tải dữ liệu, phần hiển thị vào thư mục con, phần tính toán vào `src/lib/`.
 - `src/components/ui.jsx` — Button, Input, Select, Modal, Badge… dùng chung.
 - `src/lib/` — logic không có giao diện (tính giá, báo cáo, lọc khách, Excel, nhắc việc, tái ký ADS, gọi Callio…).
