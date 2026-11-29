@@ -1,10 +1,10 @@
-import { layHet } from '../lib/layHet'
+import { layHet, loiDauTien } from '../lib/layHet'
 import { useEffect, useMemo, useState, useCallback } from 'react'
 import { Phone, CalendarCheck, CircleCheck, BarChart3 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { layNhanSu } from '../lib/nhanSu'
 import { laAdmin, laQuanLy, nhanSuXemDuoc, locNhanSu } from '../lib/quyen'
-import { Select, Badge } from './ui'
+import { Select, Badge, CanhBaoTaiThieu } from './ui'
 import CustomerDetail from './CustomerDetail'
 import OrderForm from './OrderForm'
 import BaoCaoAdsModal from './BaoCaoAdsModal'
@@ -19,6 +19,7 @@ export default function ChecklistPage({ currentProfile, onDoiViec }) {
   const [customers, setCustomers] = useState([])
   const [profiles, setProfiles] = useState([])
   const [loading, setLoading] = useState(true)
+  const [loiTai, setLoiTai] = useState(null)   // tải lỗi giữa chừng → danh sách việc có thể thiếu
   const [filterSale, setFilterSale] = useState('')
   const [filterPhong, setFilterPhong] = useState('')   // chỉ admin: lọc theo phòng ban
   const [xemKhach, setXemKhach] = useState(null)
@@ -39,12 +40,14 @@ export default function ChecklistPage({ currentProfile, onDoiViec }) {
 
   async function load() {
     setLoading(true)
-    const [{ data: c }, { data: p }, du] = await Promise.all([
+    setLoiTai(null)
+    const [kqKhach, kqNhanSu, du] = await Promise.all([
       layHet(() => supabase.from('customers').select('*').order('ngay_cham_soc_tiep_theo').order('id')),
       layNhanSu(),
       taiDuLieuNhacViec(supabase),   // hợp đồng, đơn, báo cáo ADS, nhật ký đổi trạng thái — đủ dòng
     ])
-    setCustomers(c || []); setProfiles(p || [])
+    setLoiTai(loiDauTien(kqKhach, kqNhanSu, du))
+    setCustomers(kqKhach.data || []); setProfiles(kqNhanSu.data || [])
     setHopDong(du.hopDong); setDon(du.don); setItemsDon(du.items); setBaoCao(du.baoCao); setLogsDoiTT(du.logs)
     setStatusesDb(du.statuses)
     setLoading(false)
@@ -111,6 +114,8 @@ export default function ChecklistPage({ currentProfile, onDoiViec }) {
           </div>
         )}
       </header>
+
+      {!loading && <CanhBaoTaiThieu loi={loiTai} onTaiLai={load} className="mx-8 mt-4" />}
 
       {loading ? (
         <p className="py-16 text-center text-ink-400">Đang tải...</p>

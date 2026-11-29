@@ -86,7 +86,8 @@ export default function App() {
   const loadUnread = useCallback(async () => {
     if (!profile?.id) return
     const [{ data: notis }, { data: readRows }] = await Promise.all([
-      supabase.from('notifications').select('id').limit(200),
+      // Đếm trên đúng 100 thông báo MỚI NHẤT mà trang Thông báo hiện (không sắp xếp thì database có thể trả thông báo cũ → số sai)
+      supabase.from('notifications').select('id').order('created_at', { ascending: false }).limit(100),
       supabase.from('notification_reads').select('notification_id').eq('user_id', profile.id),
     ])
     const daDoc = new Set((readRows || []).map((r) => r.notification_id))

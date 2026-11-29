@@ -118,7 +118,8 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
     }
   }
 
-  const tongGiaTriDon = donHang.reduce((s, o) => s + (Number(o.gia_tri) || 0), 0)
+  // Tổng giá trị đơn (giá bán, đã gồm VAT) — bỏ đơn đã huỷ, giống cột Doanh thu ở danh sách khách
+  const tongGiaTriDon = donHang.filter((o) => o.trang_thai !== 'huy').reduce((s, o) => s + (Number(o.gia_tri) || 0), 0)
 
   // Form gộp toàn bộ thông tin khách hàng có thể sửa — 1 nút Lưu duy nhất, không cần mở form riêng
   const [formTT, setFormTT] = useState({

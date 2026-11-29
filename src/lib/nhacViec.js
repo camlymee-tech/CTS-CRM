@@ -1,4 +1,4 @@
-import { layHet } from './layHet'
+import { layHet, loiDauTien } from './layHet'
 import { danhSachNhacTaiKy } from './taiKy'
 import { danhSachNhacBaoCao } from './baoCaoAds'
 import { homNayLocal, ngayLocal } from './ngay'
@@ -69,8 +69,9 @@ export function tinhFollowUpHomNay({ khach = [], maDaChot = [], isAdmin = false,
 // Tải dữ liệu nhắc việc dùng chung cho trang Checklist và huy hiệu số việc ở menu:
 // hợp đồng đang hiệu lực, đơn (trừ huỷ), dịch vụ trong đơn, báo cáo ADS, trạng thái khách, nhật ký "Đổi trạng thái".
 // Mọi bảng đều qua layHet → đủ dòng (trước đây nhật ký bị Supabase cắt ở 1.000 dòng dù xin 5.000).
+// error = lỗi tải đầu tiên (null nếu đủ) — không tính bảng báo cáo ADS, vì database chưa có bảng đó thì cứ coi là rỗng.
 export async function taiDuLieuNhacViec(supabase) {
-  const [{ data: hopDong }, { data: don }, { data: items }, { data: baoCao }, { data: statuses }, { data: logs }] = await Promise.all([
+  const [hd, dn, it, bc, st, lg] = await Promise.all([
     layHet(() => supabase.from('contracts').select('*').eq('trang_thai', 'hieu_luc').order('id')),
     layHet(() => supabase.from('orders').select('*').neq('trang_thai', 'huy').order('id')),
     layHet(() => supabase.from('order_items').select('order_id, ten_dich_vu').order('id')),
@@ -79,7 +80,10 @@ export async function taiDuLieuNhacViec(supabase) {
     layHet(() => supabase.from('customer_logs').select('customer_id, hanh_dong, created_at')
       .eq('hanh_dong', 'Đổi trạng thái').order('created_at', { ascending: false }).order('id')),
   ])
-  return { hopDong: hopDong || [], don: don || [], items: items || [], baoCao: baoCao || [], statuses: statuses || [], logs: logs || [] }
+  return {
+    hopDong: hd.data || [], don: dn.data || [], items: it.data || [], baoCao: bc.data || [], statuses: st.data || [], logs: lg.data || [],
+    error: loiDauTien(hd, dn, it, st, lg),
+  }
 }
 
 // Đếm số việc cần nhắc cho huy hiệu ở menu, từ dữ liệu đã có (trang Checklist đưa luôn dữ liệu nó vừa tải, khỏi tải lại).
