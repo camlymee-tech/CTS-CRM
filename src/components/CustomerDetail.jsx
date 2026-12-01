@@ -13,6 +13,7 @@ import DanhSachBaoGia from './DanhSachBaoGia'
 import { BaoGiaEditor } from './BaoGiaPage'
 import { goiQuaCallio } from '../lib/callioExtension'
 import { ngayLocal } from '../lib/ngay'
+import { chuanSo, kiemTraSdt } from '../lib/sdt'
 import { formatVnd } from '../lib/constants'
 import TabThongTin, { Field } from './hoSoKhach/TabThongTin'
 import { DanhSachChamSoc, AddInteraction } from './hoSoKhach/TabChamSoc'
@@ -147,8 +148,10 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
 
   async function luuThongTin(e) {
     e.preventDefault()
+    const loiSdt = kiemTraSdt(formTT.sdt)
+    if (loiSdt) { setMsg(loiSdt); return }
     setDangLuuTT(true)
-    const patch = { ...formTT }
+    const patch = { ...formTT, sdt: chuanSo(formTT.sdt) }
     for (const k of Object.keys(patch)) {
       if (!Array.isArray(patch[k]) && patch[k] === '') patch[k] = null
     }
