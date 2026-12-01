@@ -4,7 +4,7 @@ import { supabase } from '../supabaseClient'
 import { Modal, Input, Select, Button, Badge } from './ui'
 import { useTrangThai } from '../lib/StatusContext'
 import { TINH_THANH } from '../lib/constants'
-import { chuanSo } from '../lib/sdt'
+import { chuanSo, kiemTraSdt } from '../lib/sdt'
 import { loiDeHieu } from '../lib/loi'
 import { layNhanSu } from '../lib/nhanSu'
 
@@ -43,6 +43,7 @@ export default function CustomerForm({ customer, profiles, currentProfile, onClo
   const [saleList, setSaleList] = useState({})
 
   const daChot = !!khachTrung?.daChot   // chỉ khách đã CHỐT mới chặn lưu
+  const loiSdt = kiemTraSdt(form.sdt)
 
   // Kiểm tra trùng số điện thoại ngay khi gõ
   useEffect(() => {
@@ -75,10 +76,12 @@ export default function CustomerForm({ customer, profiles, currentProfile, onClo
       setError('Số điện thoại này thuộc về khách đã chốt. Vui lòng dùng số khác hoặc liên hệ quản lý.')
       return
     }
+    if (loiSdt) { setError(loiSdt); return }
     setSaving(true)
     setError('')
     const payload = {
       ...form,
+      sdt: form.sdt ? chuanSo(form.sdt) : '',
       khu_vuc: form.khu_vuc || null,
       ngay_cham_soc_tiep_theo: form.ngay_cham_soc_tiep_theo || null,
       van_de: form.van_de || null,
@@ -119,8 +122,9 @@ export default function CustomerForm({ customer, profiles, currentProfile, onClo
         <div>
           <Input label="Số điện thoại" value={form.sdt}
             onChange={(e) => setForm({ ...form, sdt: e.target.value.replace(/[\s.-]/g, '') })}
-            className={khachTrung ? 'border-amber-400 bg-amber-50' : ''} />
-          {dangKiemTra && <p className="mt-1 text-xs text-ink-400">Đang kiểm tra trùng...</p>}
+            className={loiSdt ? 'border-rose-400 bg-rose-50' : khachTrung ? 'border-amber-400 bg-amber-50' : ''} />
+          {loiSdt ? <p className="mt-1 text-xs text-rose-600">{loiSdt}</p>
+            : dangKiemTra && <p className="mt-1 text-xs text-ink-400">Đang kiểm tra trùng...</p>}
         </div>
         <Input label="Ngành hàng" value={form.nganh_hang}
           onChange={(e) => setForm({ ...form, nganh_hang: e.target.value })}

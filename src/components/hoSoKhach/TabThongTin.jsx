@@ -4,9 +4,11 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../../supabaseClient'
 import { laLeader, locNhanSu } from '../../lib/quyen'
 import { TINH_THANH } from '../../lib/constants'
+import { kiemTraSdt } from '../../lib/sdt'
 import { Button, Select, Input } from '../ui'
 
 export default function TabThongTin({ customer, suaDuoc, formTT, setFormTT, onLuu, dangLuuTT, luuXongTT, currentProfile, profiles }) {
+  const loiSdt = kiemTraSdt(formTT.sdt)
   return (
     <>
       {customer.sdt && <HoSoTrung customer={customer} />}
@@ -24,8 +26,12 @@ export default function TabThongTin({ customer, suaDuoc, formTT, setFormTT, onLu
               <option value="">-- Chọn tỉnh / thành --</option>
               {TINH_THANH.map((t) => <option key={t} value={t}>{t}</option>)}
             </Select>
-            <Input label="Số điện thoại" value={formTT.sdt}
-              onChange={(e) => setFormTT({ ...formTT, sdt: e.target.value.replace(/[\s.-]/g, '') })} />
+            <div>
+              <Input label="Số điện thoại" value={formTT.sdt}
+                onChange={(e) => setFormTT({ ...formTT, sdt: e.target.value.replace(/[\s.-]/g, '') })}
+                className={loiSdt ? 'border-rose-400 bg-rose-50' : ''} />
+              {loiSdt && <p className="mt-1 text-xs text-rose-600">{loiSdt}</p>}
+            </div>
             <Input label="Ngành hàng" value={formTT.nganh_hang}
               onChange={(e) => setFormTT({ ...formTT, nganh_hang: e.target.value })} />
             <Select label="Sale phụ trách" value={formTT.sale_id}
@@ -38,7 +44,7 @@ export default function TabThongTin({ customer, suaDuoc, formTT, setFormTT, onLu
           </div>
 
           <div className="flex items-center gap-3">
-            <Button type="submit" disabled={dangLuuTT}>
+            <Button type="submit" disabled={dangLuuTT || !!loiSdt}>
               {dangLuuTT ? 'Đang lưu...' : 'Lưu thông tin'}
             </Button>
             {luuXongTT && <span className="text-sm text-emerald-600">{luuXongTT}</span>}

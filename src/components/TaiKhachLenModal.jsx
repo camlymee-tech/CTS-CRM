@@ -6,7 +6,7 @@ import { useTrangThai } from '../lib/StatusContext'
 import { TINH_THANH } from '../lib/constants'
 import { maChuaLienHe } from '../lib/nhacViec'
 import { laQuanLy } from '../lib/quyen'
-import { chuanSo } from '../lib/sdt'
+import { chuanSo, kiemTraSdt } from '../lib/sdt'
 import { loiDeHieu } from '../lib/loi'
 
 const boDau = (t = '') => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/\s+/g, ' ').trim()
@@ -26,6 +26,12 @@ const COT = {
 const layCot = (row, khoa) => {
   for (const k of Object.keys(row)) if (COT[khoa].includes(boDau(k).replace(/\*/g, '').trim())) return chuan(row[k])
   return ''
+}
+
+// Cột SĐT để kiểu số trong Excel thì mất số 0 đầu ("903375889") → thêm lại
+const laySdt = (row) => {
+  const s = layCot(row, 'sdt')
+  return /^[35789]\d{8}$|^2\d{9}$/.test(s) ? '0' + s : s
 }
 
 // Đọc file tải lên. CSV: đọc như chữ UTF-8 để giữ dấu tiếng Việt cả khi file không có BOM
@@ -78,7 +84,7 @@ export default function TaiKhachLenModal({ profiles, currentProfile, onClose, on
       if (data.length > 20000) { setLoi('File quá lớn (tối đa 20.000 dòng mỗi lần). Chị chia nhỏ file rồi tải lại.'); return }
       setRows(data)
       // Hỏi hệ thống những số nào đã có (không lộ thông tin khách của người khác)
-      const so = [...new Set(data.map((r) => chuanSo(layCot(r, 'sdt'))).filter((x) => x.length >= 8))]
+      const so = [...new Set(data.filter((r) => !kiemTraSdt(laySdt(r))).map((r) => chuanSo(laySdt(r))).filter((x) => x.length >= 8))]
       const m = new Map()
       for (let i = 0; i < so.length; i += 500) {
         const { data: kq } = await supabase.rpc('sdt_da_co', { p_ds: so.slice(i, i + 500) })
@@ -96,11 +102,13 @@ export default function TaiKhachLenModal({ profiles, currentProfile, onClose, on
     const sdtTrongFile = new Set()
     return rows.map((r, i) => {
       const ten = layCot(r, 'ten')
-      const sdt = String(layCot(r, 'sdt') || '').replace(/[\s.-]/g, '')
-      const so = chuanSo(sdt)
+      const sdt = laySdt(r)
+      const loiSdt = kiemTraSdt(sdt)
+      const so = loiSdt ? '' : chuanSo(sdt)
       const canhBao = []
       let loiDong = ''
       if (!ten) loiDong = 'Thiếu tên khách hàng'
+      else if (loiSdt) loiDong = loiSdt
       else if (so.length >= 8 && trungSdt.get(so) === true) loiDong = 'SĐT trùng khách ĐÃ CHỐT'
       if (!loiDong && so.length >= 8 && sdtTrongFile.has(so)) canhBao.push('SĐT bị lặp trong file → vẫn tải lên')
       if (so.length >= 8) sdtTrongFile.add(so)
@@ -126,7 +134,7 @@ export default function TaiKhachLenModal({ profiles, currentProfile, onClose, on
         saleTen: profiles.find((p) => p.id === saleId)?.full_name || '',
         ttTen: (tt || ttHoatong(ttHoatDong, maMacDinh))?.ten || '',
         payload: {
-          ten_khach: ten, sdt: sdt || null,
+          ten_khach: ten, sdt: so || null,
           nganh_hang: layCot(r, 'nganh') || null,
           khu_vuc: kv || null,
           link_fb: layCot(r, 'fb') || null,
@@ -154,7 +162,7 @@ export default function TaiKhachLenModal({ profiles, currentProfile, onClose, on
       // Lỗi cả nhóm → thử từng dòng để biết dòng nào lỗi
       for (const r of nhom) {
         const { error: e1 } = await supabase.from('customers').insert(r.payload)
-        if (e1) loiThem.push({ stt: r.stt, ten: r.ten, loi: e1.message.includes('SDT_TRUNG') ? 'SĐT trùng khách ĐÃ CHỐT' : loiDeHieu(e1) })
+        if (e1) loiThem.push({ stt: r.stt, ten: r.ten, sdt: r.sdt, loi: e1.message.includes('SDT_TRUNG') ? 'SĐT trùng khách ĐÃ CHỐT' : loiDeHieu(e1) })
         else them += 1
       }
     }
@@ -172,10 +180,11 @@ export default function TaiKhachLenModal({ profiles, currentProfile, onClose, on
           <div className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
             Đã thêm <b>{ketQua.them}</b> khách hàng mới{biLoai.length + ketQua.loiThem.length > 0 && <>, bỏ qua <b>{biLoai.length + ketQua.loiThem.length}</b> dòng</>}.
           </div>
-          {ketQua.loiThem.length > 0 && (
-            <ul className="list-disc space-y-1 pl-5 text-sm text-rose-600">
-              {ketQua.loiThem.map((x) => <li key={x.stt}>Dòng {x.stt} ({x.ten}): {x.loi}</li>)}
-            </ul>
+          <DanhSachDongLoi ds={[...biLoai, ...ketQua.loiThem].sort((a, b) => a.stt - b.stt)} />
+          {biLoai.length + ketQua.loiThem.length > 0 && (
+            <p className="text-xs text-ink-400">
+              Các dòng này chưa được thêm. Hãy sửa trong file rồi chỉ tải lại những dòng đó, vì tải lại cả file sẽ tạo trùng những khách đã thêm.
+            </p>
           )}
           <div className="flex justify-end"><Button onClick={onClose}>Đóng</Button></div>
         </div>
@@ -205,6 +214,7 @@ export default function TaiKhachLenModal({ profiles, currentProfile, onClose, on
                 <span className="rounded-lg bg-emerald-50 px-3 py-1.5 text-emerald-700">Sẵn sàng thêm: <b>{hopLe.length}</b></span>
                 <span className={`rounded-lg px-3 py-1.5 ${biLoai.length ? 'bg-rose-50 text-rose-600' : 'bg-slate-50 text-ink-400'}`}>Sẽ bỏ qua: <b>{biLoai.length}</b></span>
               </div>
+              <DanhSachDongLoi ds={biLoai} />
               <div className="max-h-72 overflow-auto rounded-xl border border-slate-200">
                 <table className="w-full border-collapse text-sm">
                   <thead className="sticky top-0">
@@ -247,3 +257,37 @@ export default function TaiKhachLenModal({ profiles, currentProfile, onClose, on
 }
 
 function ttHoatong(ds, ma) { return ds.find((s) => s.ma === ma) }
+
+// Liệt kê ĐỦ mọi dòng bị bỏ (không giới hạn 200 như bảng xem trước) + tải ra Excel để sửa
+function DanhSachDongLoi({ ds }) {
+  if (!ds.length) return null
+  async function taiFileLoi() {
+    const XLSX = await import('xlsx')
+    const ws = XLSX.utils.aoa_to_sheet([
+      ['Dòng trong file', 'Tên khách hàng', 'Số điện thoại', 'Lỗi'],
+      ...ds.map((r) => [r.stt, r.ten || '', r.sdt || '', r.loi]),
+    ])
+    ws['!cols'] = [{ wch: 14 }, { wch: 30 }, { wch: 22 }, { wch: 70 }]
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, 'Dong loi')
+    XLSX.writeFile(wb, 'Cac_dong_loi.xlsx')
+  }
+  return (
+    <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-rose-700">{ds.length} dòng bị bỏ qua, chưa được thêm</p>
+        <button type="button" onClick={taiFileLoi}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 py-1 text-xs text-rose-700 hover:border-rose-400">
+          <Download size={14} /> Tải danh sách dòng lỗi
+        </button>
+      </div>
+      <ul className="max-h-48 space-y-1 overflow-auto text-sm text-rose-700">
+        {ds.map((r) => (
+          <li key={r.stt}>
+            <b>Dòng {r.stt}</b>{r.ten ? ` (${r.ten})` : ''}{r.sdt ? ` · SĐT "${r.sdt}"` : ''}: {r.loi}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
