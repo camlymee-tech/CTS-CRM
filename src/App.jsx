@@ -8,19 +8,30 @@ import { demNhacViec, choDemLai } from './lib/nhacViec'
 import { loiDeHieu } from './lib/loi'
 import { useDanhMuc } from './lib/danhMuc'
 import { laAdmin, laQuanLy } from './lib/quyen'
+import { xoaHetNho } from './lib/nhoTrang'
 
 // Mỗi trang chỉ tải khi người dùng mở trang đó (lần đầu vào app nhẹ hơn)
 // Số việc cần nhắc khi chưa đếm (uid = người được đếm; trống = chưa của ai)
 const VIEC_CAN_RONG = { tong: 0, followUp: 0, canGoiLai: 0, baoCaoAds: 0, uid: null }
 
-const ChecklistPage = lazy(() => import('./components/ChecklistPage'))
-const CustomerList = lazy(() => import('./components/CustomerList'))
-const BaoCaoPage = lazy(() => import('./components/BaoCaoPage'))
-const TeamPage = lazy(() => import('./components/TeamPage'))
-const BaoGiaPage = lazy(() => import('./components/BaoGiaPage'))
-const DaoTaoPage = lazy(() => import('./components/DaoTaoPage'))
-const DocumentsPage = lazy(() => import('./components/DocumentsPage'))
-const NotificationsPage = lazy(() => import('./components/NotificationsPage'))
+const NAP_TRANG = {
+  checklist: () => import('./components/ChecklistPage'),
+  customers: () => import('./components/CustomerList'),
+  baocao: () => import('./components/BaoCaoPage'),
+  team: () => import('./components/TeamPage'),
+  pricing: () => import('./components/BaoGiaPage'),
+  daotao: () => import('./components/DaoTaoPage'),
+  documents: () => import('./components/DocumentsPage'),
+  notifications: () => import('./components/NotificationsPage'),
+}
+const ChecklistPage = lazy(NAP_TRANG.checklist)
+const CustomerList = lazy(NAP_TRANG.customers)
+const BaoCaoPage = lazy(NAP_TRANG.baocao)
+const TeamPage = lazy(NAP_TRANG.team)
+const BaoGiaPage = lazy(NAP_TRANG.pricing)
+const DaoTaoPage = lazy(NAP_TRANG.daotao)
+const DocumentsPage = lazy(NAP_TRANG.documents)
+const NotificationsPage = lazy(NAP_TRANG.notifications)
 
 // Trang đang mở ghi trên địa chỉ web (vd …/#/khach-hang) để F5 không về Checklist và gửi link được.
 // Chỉ đọc dạng "#/…" — không đụng tới "#access_token=…" của link đặt lại mật khẩu Supabase.
@@ -65,6 +76,7 @@ export default function App() {
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
       setSession(s)
       if (event === 'PASSWORD_RECOVERY') setRecovering(true)
+      if (event === 'SIGNED_OUT') xoaHetNho()   // không để dữ liệu người trước trong bộ nhớ tạm của các trang
     })
     return () => sub.subscription.unsubscribe()
   }, [])
@@ -82,6 +94,16 @@ export default function App() {
       })
     return () => { boQua = true }
   }, [session])
+
+  // Đăng nhập xong vài giây thì tải sẵn mã của các trang còn lại (lúc rảnh) → bấm sang trang khác không phải chờ tải mã
+  const daDangNhap = !!profile
+  useEffect(() => {
+    if (!daDangNhap) return
+    const t = setTimeout(() => {
+      for (const nap of Object.values(NAP_TRANG)) nap().catch(() => { /* lỗi mạng: lúc mở trang sẽ tải lại */ })
+    }, 4000)
+    return () => clearTimeout(t)
+  }, [daDangNhap])
 
   const loadUnread = useCallback(async () => {
     if (!profile?.id) return

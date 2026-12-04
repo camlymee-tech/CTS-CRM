@@ -65,8 +65,21 @@ export function tinhBaoCao({ customers, profiles, cs, logs, soMt, chonMt, status
 
   // Dữ liệu đã lọc theo sale
   const khach = xemChuaChia ? customers.filter((c) => !c.sale_id) : customers.filter((c) => idSale.has(c.sale_id))
-  const logLoc = logs.filter((l) => idSale.has(l.user_id))
   const ngayCs = (x) => ngayLocal(x.ngay_thuc_hien || x.created_at)
+
+  // Tính sẵn MỘT lần cho mỗi dòng: ngày (theo giờ máy) + loại nhật ký, rồi gom theo người.
+  // Trước đây các vòng "mỗi ngày × mỗi sale" tính lại ngày của toàn bộ nhật ký / lượt chăm sóc mỗi lần
+  // → trang Báo cáo đơ 0,3–1,5 giây mỗi lần đổi bộ lọc. Công thức đếm giữ nguyên.
+  const dsLog = logs.map((l) => ({ l, ngay: ngayLocal(l.created_at), nghe: laNgheMay(l), chamSoc: laChamSoc(l) }))
+  const dsCs = cs.map((x) => ({ x, ngay: ngayCs(x) }))
+  const gom = (ds, khoa) => {
+    const m = new Map()
+    for (const r of ds) { const k = khoa(r); if (!m.has(k)) m.set(k, []); m.get(k).push(r) }
+    return m
+  }
+  const logTheoNguoi = gom(dsLog, (r) => r.l.user_id)
+  const csTheoSale = gom(dsCs, (r) => r.x.sale_id)
+  const ngayTaoKhach = new Map(customers.map((c) => [c, ngayLocal(c.created_at)]))
 
   // Khách cần gọi lại (tồn quá 7 ngày) — tình trạng hiện tại
   const canGoiLai = tinhCanGoiLai({ khach: customers, logs, statuses, isAdmin: true }).filter((r) => idSale.has(r.saleId))
@@ -75,16 +88,27 @@ export function tinhBaoCao({ customers, profiles, cs, logs, soMt, chonMt, status
   const dongMucTieu = (() => {
     // Chỉ xét những ngày thực sự có mục tiêu trong kỳ (không giới hạn số ngày, khoảng dài không bị cắt)
     const ngays = [...new Set([...soMt.map((x) => x.ngay), ...chonMt.map((x) => x.ngay)])].filter((n) => n >= tuNgay && n <= denNgay).sort()
+    if (!ngays.length || !dsSale.length) return []
+    // Tra nhanh theo "người|ngày" thay vì quét lại cả bảng cho từng ô
+    const mtNgheTheo = new Map()   // mục tiêu "KH liên hệ được": lấy dòng đầu tiên khớp (như .find trước đây)
+    for (const x of soMt) {
+      const k = `${x.user_id}|${x.ngay}`
+      if (x.loai === 'kh_nghe_may' && !mtNgheTheo.has(k)) mtNgheTheo.set(k, x.muc_tieu)
+    }
+    const chonTheo = gom(chonMt, (x) => `${x.user_id}|${x.ngay}`)
+    const ngheTheo = new Map()     // số lần KH liên hệ được của người đó trong ngày
+    for (const r of dsLog) if (r.nghe) { const k = `${r.l.user_id}|${r.ngay}`; ngheTheo.set(k, (ngheTheo.get(k) || 0) + 1) }
+    const coCapNhat = new Set()    // "khách|ngày" có lượt chăm sóc hoặc nhật ký đổi trạng thái
+    for (const r of dsCs) coCapNhat.add(`${r.x.customer_id}|${r.ngay}`)
+    for (const r of dsLog) coCapNhat.add(`${r.l.customer_id}|${r.ngay}`)
     const out = []
     for (const ngay of ngays) {
       for (const s of dsSale) {
-        const mtNghe = soMt.find((x) => x.user_id === s.id && x.ngay === ngay && x.loai === 'kh_nghe_may')?.muc_tieu
-        const chon = chonMt.filter((x) => x.user_id === s.id && x.ngay === ngay)
+        const mtNghe = mtNgheTheo.get(`${s.id}|${ngay}`)
+        const chon = chonTheo.get(`${s.id}|${ngay}`) || []
         if (mtNghe == null && chon.length === 0) continue
-        const nghe = logs.filter((l) => l.user_id === s.id && ngayLocal(l.created_at) === ngay && laNgheMay(l)).length
-        const xong = chon.filter((x) =>
-          cs.some((i) => i.customer_id === x.customer_id && ngayCs(i) === ngay) ||
-          logs.some((l) => l.customer_id === x.customer_id && ngayLocal(l.created_at) === ngay)).length
+        const nghe = ngheTheo.get(`${s.id}|${ngay}`) || 0
+        const xong = chon.filter((x) => coCapNhat.has(`${x.customer_id}|${ngay}`)).length
         const mt = mtNghe || 0   // % hoàn thành chỉ tính KH liên hệ được; khách gọi lại thuộc chăm sóc, không cộng vào
         const ht = nghe   // liên hệ được có thể vượt mục tiêu
         out.push({ ngay, sale: s, mtNghe: mtNghe ?? null, nghe, mtLai: chon.length, xong, mt, ht, pt: mt ? ht / mt : null })
@@ -97,8 +121,8 @@ export function tinhBaoCao({ customers, profiles, cs, logs, soMt, chonMt, status
   // Tổng quan = (data mới chia/tìm trong kỳ mà vẫn chưa gọi) + (khách sale đã liên hệ được trong kỳ), mỗi khách 1 lần, theo trạng thái hiện tại
   const khachKy = (() => {
     const daLienHe = new Set()
-    for (const l of logLoc) if (laNgheMay(l) && trongKy(ngayLocal(l.created_at))) daLienHe.add(l.customer_id)
-    return khach.filter((c) => daLienHe.has(c.id) || (trongKy(ngayLocal(c.created_at)) && maChua.includes(c.trang_thai_cham_soc)))
+    for (const r of dsLog) if (idSale.has(r.l.user_id) && r.nghe && trongKy(r.ngay)) daLienHe.add(r.l.customer_id)
+    return khach.filter((c) => daLienHe.has(c.id) || (trongKy(ngayTaoKhach.get(c)) && maChua.includes(c.trang_thai_cham_soc)))
   })()
   const demTT = trangThai.map((b) => ({ ...b, so: khachKy.filter((c) => c.trang_thai_cham_soc === b.ma).length }))
 
@@ -115,13 +139,14 @@ export function tinhBaoCao({ customers, profiles, cs, logs, soMt, chonMt, status
 
   // Ngày khách đã chuyển từ "Chưa liên hệ" → trong ngày đó các lần đổi tiếp theo chỉ tính là KH liên hệ được, không tính chăm sóc
   const lanLienHeDau = new Set()
-  for (const l of logs) if (laNgheMay(l)) lanLienHeDau.add(`${l.customer_id}|${ngayLocal(l.created_at)}`)
+  for (const r of dsLog) if (r.nghe) lanLienHeDau.add(`${r.l.customer_id}|${r.ngay}`)
 
   // Chi tiết: từng phòng → từng sale (admin thấy mọi phòng · leader, sale chỉ thấy phòng mình)
   const chiTiet = (() => {
     const m = new Map()
+    const khachKyTheoSale = gom(khachKy, (c) => c.sale_id)
     for (const sl of dsSale) {
-      const mine = khachKy.filter((c) => c.sale_id === sl.id)
+      const mine = khachKyTheoSale.get(sl.id) || []
       if (laLeader(sl) && mine.length === 0) continue
       const dem = {}
       for (const c of mine) dem[c.trang_thai_cham_soc] = (dem[c.trang_thai_cham_soc] || 0) + 1
@@ -137,25 +162,29 @@ export function tinhBaoCao({ customers, profiles, cs, logs, soMt, chonMt, status
   })()
 
   // ===== Tab 2: Báo cáo mục tiêu — từng phòng, từng sale, tổng & trung bình =====
+  const khachTheoSale = gom(customers, (c) => c.sale_id)
+  const tonTheoSale = gom(canGoiLai, (r) => r.saleId)
   const dongSale = dsSale.map((s) => {
+    const khachSale = khachTheoSale.get(s.id) || []
+    const logSale = logTheoNguoi.get(s.id) || []
     const mtS = dongMucTieu.filter((r) => r.sale.id === s.id)
     const mt = mtS.reduce((a, r) => a + r.mt, 0)
     const ht = mtS.reduce((a, r) => a + r.ht, 0)
     return {
       sale: s,
-      phuTrach: customers.filter((c) => c.sale_id === s.id).length,
-      moi: customers.filter((c) => c.sale_id === s.id && trongKy(ngayLocal(c.created_at))).length,
+      phuTrach: khachSale.length,
+      moi: khachSale.filter((c) => trongKy(ngayTaoKhach.get(c))).length,
       luot: (() => {
         // Lượt chăm sóc = khách/ngày có cập nhật chăm sóc mới HOẶC đổi trạng thái (trừ Chưa liên hệ → khác); mỗi khách chỉ tính 1 lần/ngày
         const set = new Set()
-        for (const x of cs) { const d = ngayCs(x); if (x.sale_id === s.id && trongKy(d)) set.add(`${x.customer_id}|${d}`) }
-        for (const l of logs) { const d = ngayLocal(l.created_at); if (l.user_id === s.id && trongKy(d) && laChamSoc(l)) set.add(`${l.customer_id}|${d}`) }
+        for (const r of csTheoSale.get(s.id) || []) if (trongKy(r.ngay)) set.add(`${r.x.customer_id}|${r.ngay}`)
+        for (const r of logSale) if (trongKy(r.ngay) && r.chamSoc) set.add(`${r.l.customer_id}|${r.ngay}`)
         for (const k of lanLienHeDau) set.delete(k)
         return set.size
       })(),
-      nghe: logs.filter((l) => l.user_id === s.id && trongKy(ngayLocal(l.created_at)) && laNgheMay(l)).length,
+      nghe: logSale.filter((r) => trongKy(r.ngay) && r.nghe).length,
       ht, mt, pt: mt ? ht / mt : null,
-      ton: canGoiLai.filter((r) => r.saleId === s.id).length,
+      ton: (tonTheoSale.get(s.id) || []).length,
     }
   })
 

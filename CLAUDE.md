@@ -32,7 +32,7 @@ không tự ý refactor lớn. Mọi chữ hiện cho người dùng viết bằ
 
 ## Database (Supabase)
 - Không có Supabase CLI. Migration là file `supabase/migration_NN_ten.sql`, người dùng **chạy tay** trong SQL Editor.
-- Đổi database = tạo file migration **số tiếp theo** (hiện mới nhất là 49), viết sao cho **chạy lại nhiều lần vẫn an toàn**
+- Đổi database = tạo file migration **số tiếp theo** (hiện mới nhất là 50), viết sao cho **chạy lại nhiều lần vẫn an toàn**
   (`create … if not exists`, `drop policy if exists` rồi `create policy`, `create or replace function`).
   Đưa file cho người dùng chạy và nói rõ cần chạy — code mới không tự có bảng/cột mới.
 - `supabase/schema.sql` và các migration trong repo **không đủ** để dựng lại database: thiếu 19, 20, 26, 27, 36 (bảng

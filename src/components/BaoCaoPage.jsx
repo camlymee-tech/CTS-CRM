@@ -1,6 +1,7 @@
 // Trang Báo cáo: bộ lọc + hiển thị. Toàn bộ số liệu tính trong lib/baoCao.js (tinhBaoCao, duLieuExcel).
 import { layHet, loiDauTien } from '../lib/layHet'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { docNho, ghiNho } from '../lib/nhoTrang'
 import { Download, Users, Trophy, PhoneCall, Hourglass, MessageCircle, UserPlus, AlertTriangle } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { layNhanSu } from '../lib/nhanSu'
@@ -32,17 +33,20 @@ export default function BaoCaoPage({ currentProfile }) {
   const [den, setDen] = useState(homNayLocal())
   const [locSale, setLocSale] = useState('')
   const [locPhong, setLocPhong] = useState('')
-  const [loading, setLoading] = useState(true)
+  // Dữ liệu lần trước mở trang (nếu có): hiện ngay, tải bản mới ở nền (lib/nhoTrang)
+  const [nho] = useState(() => docNho('bao-cao', currentProfile.id))
+  const daCoDuLieu = useRef(!!nho)
+  const [loading, setLoading] = useState(!nho)
   const [loiTai, setLoiTai] = useState(null)   // tải lỗi giữa chừng → số liệu báo cáo có thể thiếu
-  const [customers, setCustomers] = useState([])
-  const [profiles, setProfiles] = useState([])
-  const [cs, setCs] = useState([])          // lượt chăm sóc
-  const [logs, setLogs] = useState([])      // nhật ký đổi trạng thái
-  const [soMt, setSoMt] = useState([])      // mục tiêu số
-  const [chonMt, setChonMt] = useState([])  // khách chọn gọi lại
+  const [customers, setCustomers] = useState(() => nho?.customers ?? [])
+  const [profiles, setProfiles] = useState(() => nho?.profiles ?? [])
+  const [cs, setCs] = useState(() => nho?.cs ?? [])          // lượt chăm sóc
+  const [logs, setLogs] = useState(() => nho?.logs ?? [])      // nhật ký đổi trạng thái
+  const [soMt, setSoMt] = useState(() => nho?.soMt ?? [])      // mục tiêu số
+  const [chonMt, setChonMt] = useState(() => nho?.chonMt ?? [])  // khách chọn gọi lại
 
   async function load() {
-    setLoading(true)
+    if (!daCoDuLieu.current) setLoading(true)   // đã có số liệu lần trước → tải ngầm, không nháy "Đang tải..."
     setLoiTai(null)
     const chiCuaMinh = laSale(currentProfile)
     const truyVanProfiles = layNhanSu()
@@ -63,9 +67,17 @@ export default function BaoCaoPage({ currentProfile }) {
       layHet(() => supabase.from('muc_tieu_so').select('user_id, ngay, loai, muc_tieu').order('user_id').order('ngay').order('loai')),
       layHet(() => supabase.from('muc_tieu_ngay').select('user_id, ngay, customer_id').order('user_id').order('ngay').order('customer_id')),
     ])
-    setLoiTai(loiDauTien(a, b, c, d, e, f))
-    setCustomers(a.data || []); setProfiles(b.data || []); setCs(c.data || [])
-    setLogs(d.data || []); setSoMt(e.data || []); setChonMt(f.data || [])
+    const loi = loiDauTien(a, b, c, d, e, f)
+    setLoiTai(loi)
+    // Tải ngầm mà lỗi thì giữ số liệu đang hiện, chỉ báo lỗi
+    if (!loi || !daCoDuLieu.current) {
+      setCustomers(a.data || []); setProfiles(b.data || []); setCs(c.data || [])
+      setLogs(d.data || []); setSoMt(e.data || []); setChonMt(f.data || [])
+    }
+    if (!loi) {
+      daCoDuLieu.current = true
+      ghiNho('bao-cao', currentProfile.id, { customers: a.data, profiles: b.data, cs: c.data, logs: d.data, soMt: e.data, chonMt: f.data })
+    }
     setLoading(false)
   }
   // oxlint-disable-next-line react-hooks/exhaustive-deps, react/set-state-in-effect -- chỉ tải 1 lần khi mở trang

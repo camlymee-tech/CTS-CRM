@@ -1,5 +1,6 @@
 import { layHet, loiDauTien } from '../lib/layHet'
-import { useEffect, useMemo, useState, useCallback } from 'react'
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
+import { docNho, ghiNho } from '../lib/nhoTrang'
 import { Phone, CalendarCheck, CircleCheck, BarChart3 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { layNhanSu } from '../lib/nhanSu'
@@ -16,19 +17,22 @@ import { tinhNhacViec, tinhCanGoiLai, tinhFollowUpHomNay, SO_NGAY_GOI_LAI, taiDu
 
 export default function ChecklistPage({ currentProfile, onDoiViec }) {
   const { tenTrangThai, classTrangThai, maDaChot, statuses } = useTrangThai()
-  const [customers, setCustomers] = useState([])
-  const [profiles, setProfiles] = useState([])
-  const [loading, setLoading] = useState(true)
+  // Dữ liệu lần trước mở trang (nếu có): hiện ngay, tải bản mới ở nền (lib/nhoTrang)
+  const [nho] = useState(() => docNho('checklist', currentProfile.id))
+  const daCoDuLieu = useRef(!!nho)
+  const [customers, setCustomers] = useState(() => nho?.customers ?? [])
+  const [profiles, setProfiles] = useState(() => nho?.profiles ?? [])
+  const [loading, setLoading] = useState(!nho)
   const [loiTai, setLoiTai] = useState(null)   // tải lỗi giữa chừng → danh sách việc có thể thiếu
   const [filterSale, setFilterSale] = useState('')
   const [filterPhong, setFilterPhong] = useState('')   // chỉ admin: lọc theo phòng ban
   const [xemKhach, setXemKhach] = useState(null)
-  const [hopDong, setHopDong] = useState([])
-  const [don, setDon] = useState([])
-  const [itemsDon, setItemsDon] = useState([])
-  const [baoCao, setBaoCao] = useState([])
-  const [logsDoiTT, setLogsDoiTT] = useState([])
-  const [statusesDb, setStatusesDb] = useState([])   // trạng thái đọc thẳng từ database (để đếm số việc cho menu)
+  const [hopDong, setHopDong] = useState(() => nho?.hopDong ?? [])
+  const [don, setDon] = useState(() => nho?.don ?? [])
+  const [itemsDon, setItemsDon] = useState(() => nho?.itemsDon ?? [])
+  const [baoCao, setBaoCao] = useState(() => nho?.baoCao ?? [])
+  const [logsDoiTT, setLogsDoiTT] = useState(() => nho?.logsDoiTT ?? [])
+  const [statusesDb, setStatusesDb] = useState(() => nho?.statusesDb ?? [])   // trạng thái đọc thẳng từ database (để đếm số việc cho menu)
   const [ghiBaoCao, setGhiBaoCao] = useState(null)   // dòng nhắc báo cáo ADS đang mở cửa sổ ghi nhận
   const [taiKy, setTaiKy] = useState(null)   // { khach, muc } đang mở form tái ký
 
@@ -39,17 +43,29 @@ export default function ChecklistPage({ currentProfile, onDoiViec }) {
   useEffect(() => { load() }, [])
 
   async function load() {
-    setLoading(true)
+    // Đã có dữ liệu (lần trước mở trang, hoặc tải lại sau khi lưu) → tải ngầm, trang vẫn hiện, không nháy "Đang tải..."
+    if (!daCoDuLieu.current) setLoading(true)
     setLoiTai(null)
     const [kqKhach, kqNhanSu, du] = await Promise.all([
       layHet(() => supabase.from('customers').select('*').order('ngay_cham_soc_tiep_theo').order('id')),
       layNhanSu(),
       taiDuLieuNhacViec(supabase),   // hợp đồng, đơn, báo cáo ADS, nhật ký đổi trạng thái — đủ dòng
     ])
-    setLoiTai(loiDauTien(kqKhach, kqNhanSu, du))
-    setCustomers(kqKhach.data || []); setProfiles(kqNhanSu.data || [])
-    setHopDong(du.hopDong); setDon(du.don); setItemsDon(du.items); setBaoCao(du.baoCao); setLogsDoiTT(du.logs)
-    setStatusesDb(du.statuses)
+    const loi = loiDauTien(kqKhach, kqNhanSu, du)
+    setLoiTai(loi)
+    // Tải ngầm mà lỗi thì giữ dữ liệu đang hiện, chỉ báo lỗi
+    if (!loi || !daCoDuLieu.current) {
+      setCustomers(kqKhach.data || []); setProfiles(kqNhanSu.data || [])
+      setHopDong(du.hopDong); setDon(du.don); setItemsDon(du.items); setBaoCao(du.baoCao); setLogsDoiTT(du.logs)
+      setStatusesDb(du.statuses)
+    }
+    if (!loi) {
+      daCoDuLieu.current = true
+      ghiNho('checklist', currentProfile.id, {
+        customers: kqKhach.data, profiles: kqNhanSu.data, hopDong: du.hopDong, don: du.don, itemsDon: du.items,
+        baoCao: du.baoCao, logsDoiTT: du.logs, statusesDb: du.statuses,
+      })
+    }
     setLoading(false)
   }
 

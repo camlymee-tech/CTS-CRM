@@ -25,6 +25,7 @@ import {
 } from '../lib/danhSachKhach'
 import { ngayLocal } from '../lib/ngay'
 import { taiTomTatKhach } from '../lib/tomTatKhach'
+import { docNho, ghiNho } from '../lib/nhoTrang'
 import { NGUON_KHACH_OPTIONS, labelOf } from '../lib/constants'
 
 // Các cột có thể bật/tắt (Khách hàng và Thao tác luôn hiển thị). sapXep = bấm tiêu đề để sắp xếp.
@@ -49,6 +50,9 @@ const KHOA_LUU_COT = 'tuki_cot_khach_v4'   // đổi khoá để áp bộ cột 
 
 export default function CustomerList({ currentProfile }) {
   const { options: TRANG_THAI, tenTrangThai, maHoanHuy } = useTrangThai()
+  // Dữ liệu lần trước mở trang (nếu có): hiện ngay, tải bản mới ở nền (lib/nhoTrang)
+  const [nhoBanDau] = useState(() => docNho('khach-hang', currentProfile.id))
+  const daCoDuLieu = useRef(!!nhoBanDau)
   const [quanLyTT, setQuanLyTT] = useState(false)
   const [quanLyDM, setQuanLyDM] = useState(false)
   const [donMoiKhach, setDonMoiKhach] = useState(null)
@@ -62,9 +66,9 @@ export default function CustomerList({ currentProfile }) {
   })
   const [moChonCot, setMoChonCot] = useState(false)
   const [chiaMode, setChiaMode] = useState(null)   // 'chon' | 'nghi'
-  const [tomTat, setTomTat] = useState({ nhatKy: {}, traoDoi: {}, luotCS: {} })
-  const [donHang, setDonHang] = useState([])
-  const [dangTaiCot, setDangTaiCot] = useState(true)   // đang tải cột trao đổi / lượt chăm sóc / doanh thu → chưa cho tải Excel
+  const [tomTat, setTomTat] = useState(() => nhoBanDau?.tomTat ?? { nhatKy: {}, traoDoi: {}, luotCS: {} })
+  const [donHang, setDonHang] = useState(() => nhoBanDau?.donHang ?? [])
+  const [dangTaiCot, setDangTaiCot] = useState(!nhoBanDau)   // đang tải cột trao đổi / lượt chăm sóc / doanh thu → chưa cho tải Excel
   const [sapXep, setSapXep] = useState({ cot: '', dir: 'desc' })
   const [daChon, setDaChon] = useState(() => new Set())
   const [doRong, setDoRong] = useState(() => {
@@ -84,10 +88,10 @@ export default function CustomerList({ currentProfile }) {
     try { localStorage.setItem(KHOA_LUU_COT, JSON.stringify(moi)) } catch { /* bo qua */ }
   }
   const soCot = 3 + COT.filter((c) => hien(c.key)).length  // ô chọn + Khách hàng + Thao tác + cột bật
-  const [customers, setCustomers] = useState([])
+  const [customers, setCustomers] = useState(() => nhoBanDau?.customers ?? [])
   const [phoneHits, setPhoneHits] = useState({ q: '', ds: [] })   // kết quả tra cứu SĐT, kèm chuỗi đã tra
-  const [profiles, setProfiles] = useState([])
-  const [loading, setLoading] = useState(true)
+  const [profiles, setProfiles] = useState(() => nhoBanDau?.profiles ?? [])
+  const [loading, setLoading] = useState(!nhoBanDau)
   const [loiTai, setLoiTai] = useState(null)   // tải lỗi giữa chừng → danh sách / các cột có thể thiếu
   const [boLoc, setBoLoc] = useState(BO_LOC_TRONG)
   const [trang, setTrang] = useState(1)
@@ -156,8 +160,12 @@ export default function CustomerList({ currentProfile }) {
   }
 
   async function loadCustomers() {
-    setLoading(true)
-    setDangTaiCot(true)
+    // Đã có danh sách (lần trước mở trang, hoặc tải lại sau khi sửa / thêm khách) → tải ngầm, bảng vẫn hiện,
+    // không nháy "Đang tải..." và không mất chỗ đang xem
+    if (!daCoDuLieu.current) {
+      setLoading(true)
+      setDangTaiCot(true)
+    }
     setLoiTai(null)
     // Tóm tắt nhật ký / chăm sóc và đơn hàng tải song song với danh sách khách
     const dangTaiThem = Promise.all([
@@ -167,8 +175,10 @@ export default function CustomerList({ currentProfile }) {
     const kqKhach = await layHet(() => supabase.from('customers').select('*').order('created_at', { ascending: false }).order('id'))
     const data = kqKhach.data
     setLoiTai(kqKhach.error)
-    setCustomers(data || [])
+    // Tải ngầm mà lỗi hẳn (vd. mất mạng) thì giữ danh sách đang hiện, chỉ báo lỗi
+    if (!kqKhach.error || !daCoDuLieu.current) setCustomers(data || [])
     setLoading(false)
+    if (!kqKhach.error) daCoDuLieu.current = true
     // Lần tải đầu: mở trang bằng link có mã hồ sơ (…/#/khach-hang/<id>) → mở hồ sơ đó nếu người xem được phép thấy khách
     if (!daMoTuLink.current) {
       daMoTuLink.current = true
@@ -187,6 +197,12 @@ export default function CustomerList({ currentProfile }) {
       setDangTaiCot(false)   // lỗi mạng cũng mở lại nút, không khoá mãi
     }
   }
+
+  // Tải xong đủ (không lỗi) → nhớ lại cho lần sau quay về trang
+  useEffect(() => {
+    if (loading || dangTaiCot || loiTai) return
+    ghiNho('khach-hang', currentProfile.id, { customers, tomTat, donHang, profiles })
+  }, [loading, dangTaiCot, loiTai, customers, tomTat, donHang, profiles, currentProfile.id])
 
   const isAdmin = laAdmin(currentProfile)
   const uids = useMemo(() => nhanSuXemDuoc(currentProfile, profiles), [currentProfile, profiles])   // null = xem tất cả
