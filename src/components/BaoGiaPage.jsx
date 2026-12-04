@@ -192,6 +192,18 @@ const TABS = [
 ]
 const MAC_DINH = { order: ORDER_MAC_DINH, mua_ban: MUA_BAN_MAC_DINH, van_chuyen: VAN_CHUYEN_MAC_DINH, uy_thac: UY_THAC_MAC_DINH }
 
+// Nội dung báo giá đã lưu + giá trị mặc định cho các ô mới thêm sau này.
+// Báo giá Order lưu trước 19/11 nhập ship nội địa theo từng sản phẩm (chưa có ô shipTong):
+// cộng lại vào ô tổng, nếu không ô tổng mặc định rỗng sẽ làm mất tiền ship.
+function moLaiBaoGia(loai, duLieu) {
+  const st = { ...MAC_DINH[loai](), ...duLieu }
+  if (loai === 'order' && duLieu.shipTong === undefined) {
+    const tong = (duLieu.sp || []).reduce((a, p) => a + so(p.ship), 0)
+    st.shipTong = tong ? String(tong).replace('.', ',') : ''
+  }
+  return st
+}
+
 
 
 // ================= BÁO GIÁ ORDER: 4 bước =================
@@ -404,14 +416,19 @@ function ChonKhach({ khach, onChon }) {
 
 // Phần tính báo giá. khachCo: khách cố định (khi mở từ hồ sơ khách). baoGiaMo: báo giá đã lưu cần mở lại.
 export function BaoGiaEditor({ khachCo = null, baoGiaMo = null, currentProfile, onSaved, onClose, duoi = null }) {
+  // Lưới an toàn: mở báo giá đã lưu mà không có nội dung (du_lieu) thì không cho lưu đè, tránh ghi bảng trống lên báo giá thật
+  const thieuNoiDung = !!baoGiaMo?.id && !baoGiaMo.du_lieu
   const [tab, setTab] = useState(baoGiaMo?.loai || 'order')
   const [data, setData] = useState(() => {
     const d = { order: ORDER_MAC_DINH(), mua_ban: MUA_BAN_MAC_DINH(), van_chuyen: VAN_CHUYEN_MAC_DINH(), uy_thac: UY_THAC_MAC_DINH() }
-    if (baoGiaMo) d[baoGiaMo.loai] = { ...d[baoGiaMo.loai], ...baoGiaMo.du_lieu }
+    if (baoGiaMo?.du_lieu) d[baoGiaMo.loai] = moLaiBaoGia(baoGiaMo.loai, baoGiaMo.du_lieu)
     return d
   })
   const [khach, setKhach] = useState(khachCo || (baoGiaMo?.khach ? { id: baoGiaMo.customer_id, ...baoGiaMo.khach } : null))
-  const [idLuu, setIdLuu] = useState(baoGiaMo?.id || null)
+  // Mỗi tab dịch vụ nhớ riêng báo giá đã lưu của nó: đổi tab rồi quay lại, bấm lưu vẫn sửa đúng bản đó (không tạo bản trùng)
+  const [idTheoTab, setIdTheoTab] = useState(() => (baoGiaMo?.id && !thieuNoiDung ? { [baoGiaMo.loai]: baoGiaMo.id } : {}))
+  const idLuu = idTheoTab[tab] || null
+  const ganId = (loai, id) => setIdTheoTab((m) => ({ ...m, [loai]: id }))
   const [daLuu, setDaLuu] = useState(false)
   const [dangLuu, setDangLuu] = useState(false)
   const st = data[tab]
@@ -420,10 +437,11 @@ export function BaoGiaEditor({ khachCo = null, baoGiaMo = null, currentProfile, 
   const xuat = async () => { setDang(true); try { await xuatBaoGia({ loai: tab, st }) } finally { setDang(false) } }
 
   const chonKhach = (c) => { setKhach(c); setDaLuu(false); if (c) setData((d) => ({ ...d, [tab]: { ...d[tab], khach: c.ten_khach } })) }
-  // Đổi tab khi đã lưu: lần lưu tiếp theo sẽ tạo báo giá mới cho dịch vụ khác
-  const doiTab = (k) => { if (k !== tab) { setTab(k); setIdLuu(k === baoGiaMo?.loai ? baoGiaMo.id : null); setDaLuu(false) } }
+  // Đổi tab: tab chưa lưu lần nào thì lần lưu tiếp theo tạo báo giá mới cho dịch vụ đó
+  const doiTab = (k) => { if (k !== tab) { setTab(k); setDaLuu(false) } }
 
   async function luu() {
+    if (thieuNoiDung) { alert('Báo giá này chưa tải được nội dung nên không lưu được. Đóng lại rồi mở lại báo giá.'); return }
     if (!khach) { alert('Chọn khách hàng để lưu báo giá vào hồ sơ khách.'); return }
     setDangLuu(true)
     const tong = tab === 'order' ? tinhOrder(st).ve : null   // order: chỉ 1 cột (cước cao hơn)
@@ -437,7 +455,7 @@ export function BaoGiaEditor({ khachCo = null, baoGiaMo = null, currentProfile, 
       : await supabase.from('bao_gia').insert({ ...row, created_by: currentProfile?.id }).select('id').single()
     setDangLuu(false)
     if (error) { alert('Không lưu được báo giá: ' + loiDeHieu(error)); return }
-    setIdLuu(r.id); setDaLuu(true); onSaved?.()
+    ganId(tab, r.id); setDaLuu(true); onSaved?.()
   }
 
   return (
@@ -449,7 +467,7 @@ export function BaoGiaEditor({ khachCo = null, baoGiaMo = null, currentProfile, 
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {daLuu && <span className="text-sm font-medium text-emerald-600">✓ Đã lưu vào hồ sơ khách</span>}
-          <Button variant="secondary" onClick={() => { setDaLuu(false); setIdLuu(null); setData((d) => ({ ...d, [tab]: MAC_DINH[tab]() })) }}><RotateCcw size={16} />Làm lại</Button>
+          <Button variant="secondary" onClick={() => { setDaLuu(false); ganId(tab, null); setData((d) => ({ ...d, [tab]: MAC_DINH[tab]() })) }}><RotateCcw size={16} />Làm lại</Button>
           <Button variant="secondary" onClick={xuat} disabled={dang}><FileDown size={16} />{dang ? 'Đang xuất...' : 'Xuất Excel'}</Button>
           <Button variant="secondary" onClick={() => xuatBaoGiaPdf({ loai: tab, st })}><FileDown size={16} />Xuất PDF</Button>
           {khachCo && <Button onClick={luu} disabled={dangLuu}><Save size={16} />{dangLuu ? 'Đang lưu...' : idLuu ? 'Cập nhật báo giá' : 'Lưu báo giá'}</Button>}
@@ -458,8 +476,13 @@ export function BaoGiaEditor({ khachCo = null, baoGiaMo = null, currentProfile, 
       </header>
 
       <div className="space-y-5 p-8">
+        {thieuNoiDung && (
+          <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
+            Không tải được nội dung báo giá này. Đóng lại rồi mở lại; đừng nhập lại vào bảng trống bên dưới.
+          </p>
+        )}
         <div className="rounded-2xl bg-white p-4 shadow-sm">
-          <p className="mb-1.5 text-sm font-medium text-navy-900">Khách hàng của báo giá {!khach && <span className="font-normal text-rose-500">(chọn để lưu vào hồ sơ)</span>}</p>
+          <p className="mb-1.5 text-sm font-medium text-navy-900">Khách hàng của báo giá {!khach && khachCo === null && <span className="font-normal text-ink-400">(muốn lưu báo giá: mở hồ sơ khách → tab Báo giá → Tạo báo giá mới)</span>}</p>
           <ChonKhach khach={khach} onChon={khachCo ? null : chonKhach} />
         </div>
 
