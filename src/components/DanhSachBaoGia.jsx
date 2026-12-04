@@ -15,6 +15,7 @@ export default function DanhSachBaoGia({ customerId, currentProfile, lamMoi = 0,
   const [ds, setDs] = useState([])
   const [dang, setDang] = useState(true)
   const [tim, setTim] = useState('')
+  const [dangMo, setDangMo] = useState(null)   // id báo giá đang tải nội dung để mở
 
   async function tai() {
     setDang(true)
@@ -28,6 +29,15 @@ export default function DanhSachBaoGia({ customerId, currentProfile, lamMoi = 0,
   }
   // oxlint-disable-next-line react-hooks/exhaustive-deps, react/set-state-in-effect -- tải lại khi đổi khách hoặc vừa lưu báo giá
   useEffect(() => { tai() }, [customerId, lamMoi])
+
+  // Danh sách chỉ tải phần tóm tắt cho nhẹ, nên khi mở phải tải thêm nội dung (du_lieu) của báo giá đó.
+  async function mo(b) {
+    setDangMo(b.id)
+    const { data, error } = await supabase.from('bao_gia').select('du_lieu').eq('id', b.id).single()
+    setDangMo(null)
+    if (error) { alert('Không mở được báo giá: ' + loiDeHieu(error)); return }
+    onMo({ ...b, du_lieu: data.du_lieu || {} })
+  }
 
   async function xoa(b) {
     if (!window.confirm(`Xoá báo giá "${b.ten || TEN_DV[b.loai]}"? Không khôi phục được.`)) return
@@ -55,8 +65,8 @@ export default function DanhSachBaoGia({ customerId, currentProfile, lamMoi = 0,
               {loc.map((b) => (
                 <tr key={b.id} className="hover:bg-orange-50/50">
                   <td className={TD}>
-                    <button type="button" onClick={() => onMo(b)} className="inline-flex items-center gap-1.5 font-medium text-navy-900 hover:text-coral-600">
-                      <FileText size={14} /> {b.ten || 'Báo giá'}
+                    <button type="button" onClick={() => mo(b)} disabled={dangMo !== null} className="inline-flex items-center gap-1.5 font-medium text-navy-900 hover:text-coral-600">
+                      <FileText size={14} /> {b.ten || 'Báo giá'}{dangMo === b.id && <span className="text-xs font-normal text-ink-400">(đang mở...)</span>}
                     </button>
                   </td>
                   {!customerId && <td className={TD}>{b.khach?.ten_khach}</td>}
