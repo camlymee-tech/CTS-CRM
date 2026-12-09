@@ -20,6 +20,8 @@ export default function DaoTaoPage({ currentProfile }) {
   const [profiles, setProfiles] = useState([])
   const [loading, setLoading] = useState(true)
   const [mo, setMo] = useState(null)               // bài đang mở
+  const [tenNgay, setTenNgay] = useState({})      // tên từng ngày do admin đặt · { 1: '...' }
+  const [suaNgay, setSuaNgay] = useState(null)    // { ngay, ten } đang đổi tên (admin)
   const [sua, setSua] = useState(null)             // bài đang sửa (admin) · {} = bài mới
 
   async function load() {
@@ -28,6 +30,8 @@ export default function DaoTaoPage({ currentProfile }) {
       layHet(() => supabase.from('dao_tao_tien_do').select('user_id, bai_id, xong_luc').order('user_id').order('bai_id')),   // đủ dòng: số người × số bài
       layNhanSu(),
     ])
+    const nn = await supabase.from('dao_tao_ngay').select('ngay, ten')   // chưa chạy migration thì bỏ qua, dùng tên mặc định
+    setTenNgay(Object.fromEntries((nn.data || []).map((x) => [x.ngay, x.ten])))
     setBai(b.data || []); setTienDo(t.data || []); setProfiles(p.data || [])
     setLoading(false)
   }
@@ -60,6 +64,14 @@ export default function DaoTaoPage({ currentProfile }) {
     if (error) return loiDeHieu(error)
     await load(); setSua(null); setMo(null)
     return ''
+  }
+  async function luuTenNgay() {
+    const ten = suaNgay.ten.trim()
+    const { error } = ten
+      ? await supabase.from('dao_tao_ngay').upsert({ ngay: suaNgay.ngay, ten })
+      : await supabase.from('dao_tao_ngay').delete().eq('ngay', suaNgay.ngay)
+    if (error) return window.alert('Chưa lưu được tên ngày (đã chạy migration_51 trên Supabase chưa?): ' + error.message)
+    await load(); setSuaNgay(null)
   }
   async function xoaBai(b) {
     if (!window.confirm(`Xoá bài "${b.tieu_de}"?`)) return
@@ -145,7 +157,10 @@ export default function DaoTaoPage({ currentProfile }) {
             return (
               <div key={n} className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
                 <div className={`px-4 py-3 ${khoa ? 'bg-slate-100 text-slate-600' : MAU_NGAY[i % 3]}`}>
-                  <p className="font-medium">Ngày {n} · {TEN_NGAY[n] || 'Bài học'}</p>
+                  <p className="flex items-center justify-between gap-2 font-medium">
+                    <span>Ngày {n} · {tenNgay[n] || TEN_NGAY[n] || 'Bài học'}</span>
+                    {admin && <button title="Đổi tên ngày" onClick={() => setSuaNgay({ ngay: n, ten: tenNgay[n] || TEN_NGAY[n] || '' })} className="rounded p-1 hover:bg-black/5"><Pencil size={13} /></button>}
+                  </p>
                   <p className="text-xs">{xong}/{ds.length} bài · {ds.length === 0 ? 'Chưa có bài' : khoa ? 'Chưa mở' : xong === ds.length ? 'Hoàn thành' : 'Đang học'}</p>
                 </div>
                 <table className="w-full border-collapse">
@@ -223,6 +238,17 @@ export default function DaoTaoPage({ currentProfile }) {
         )}
       </div>
 
+      {suaNgay && (
+        <Modal title={`Đổi tên Ngày ${suaNgay.ngay}`} onClose={() => setSuaNgay(null)}>
+          <div className="space-y-3">
+            <Input label="Tên ngày học" value={suaNgay.ten} onChange={(e) => setSuaNgay({ ...suaNgay, ten: e.target.value })} placeholder="VD: Hiểu công ty và dịch vụ" />
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setSuaNgay(null)}>Hủy</Button>
+              <Button onClick={luuTenNgay}>Lưu</Button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {sua && <SuaBai bai={sua} onClose={() => setSua(null)} onLuu={luuBai} />}
     </div>
   )
