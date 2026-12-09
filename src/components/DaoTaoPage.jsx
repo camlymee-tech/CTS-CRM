@@ -36,6 +36,8 @@ export default function DaoTaoPage({ currentProfile }) {
 
   const xongCuaToi = useMemo(() => new Set(tienDo.filter((t) => t.user_id === currentProfile.id).map((t) => t.bai_id)), [tienDo, currentProfile.id])
   const cacNgay = useMemo(() => [...new Set(bai.map((b) => b.ngay))].sort((a, b) => a - b), [bai])
+  // Admin luôn thấy ngày 1–3 (dù chưa có bài) + nút thêm ngày mới, để xoá hết bài vẫn thêm lại được
+  const ngayHienThi = useMemo(() => (admin ? [...new Set([1, 2, 3, ...cacNgay])].sort((a, b) => a - b) : cacNgay), [admin, cacNgay])
   const baiCuaNgay = (n) => bai.filter((b) => b.ngay === n)
   const xongNgay = (n) => baiCuaNgay(n).every((b) => xongCuaToi.has(b.id))
   const ngayMo = (n) => cacNgay.filter((x) => x < n).every(xongNgay)
@@ -136,7 +138,7 @@ export default function DaoTaoPage({ currentProfile }) {
 
       <div className="space-y-6 px-8 py-6">
         <div className="grid gap-4 lg:grid-cols-3">
-          {cacNgay.map((n, i) => {
+          {ngayHienThi.map((n, i) => {
             const ds = baiCuaNgay(n)
             const khoa = !ngayMo(n)
             const xong = ds.filter((b) => xongCuaToi.has(b.id)).length
@@ -144,7 +146,7 @@ export default function DaoTaoPage({ currentProfile }) {
               <div key={n} className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
                 <div className={`px-4 py-3 ${khoa ? 'bg-slate-100 text-slate-600' : MAU_NGAY[i % 3]}`}>
                   <p className="font-medium">Ngày {n} · {TEN_NGAY[n] || 'Bài học'}</p>
-                  <p className="text-xs">{xong}/{ds.length} bài · {khoa ? 'Chưa mở' : xong === ds.length ? 'Hoàn thành' : 'Đang học'}</p>
+                  <p className="text-xs">{xong}/{ds.length} bài · {ds.length === 0 ? 'Chưa có bài' : khoa ? 'Chưa mở' : xong === ds.length ? 'Hoàn thành' : 'Đang học'}</p>
                 </div>
                 <table className="w-full border-collapse">
                   <tbody>
@@ -171,6 +173,13 @@ export default function DaoTaoPage({ currentProfile }) {
             )
           })}
         </div>
+
+        {admin && (
+          <button onClick={() => { const n = Math.max(0, ...ngayHienThi) + 1; setSua({ ngay: n, thu_tu: 1, loai: 'doc', phut: 20, tieu_de: '', noi_dung: '', link: '' }) }}
+            className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-ink-600 hover:bg-slate-50">
+            <Plus size={14} /> Thêm ngày học mới
+          </button>
+        )}
 
         <div className="flex items-center justify-between rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-4">
           <div className="flex items-center gap-3">
