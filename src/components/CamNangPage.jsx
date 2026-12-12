@@ -30,15 +30,15 @@ export default function CamNangPage() {
               <BookMarked size={22} />
             </div>
             <div className="min-w-0 flex-1">
-              <h2 className="text-base font-semibold text-navy-900">Cẩm nang sale mới CTS</h2>
+              <h2 className="text-base font-semibold text-navy-900">Đào tạo sale mới CTS</h2>
               <p className="mt-1 text-sm text-ink-600">
                 8 bài từ hiểu công ty và khách hàng đến xử lý một lô hàng. Mỗi bài có phần lý thuyết ngắn và tình huống để bấm xem câu trả lời.
               </p>
               <a href={LINK_CAM_NANG} target="_blank" rel="noopener noreferrer" className="mt-4 inline-block">
-                <Button><ExternalLink size={15} /> Mở cẩm nang</Button>
+                <Button><ExternalLink size={15} /> Vào học</Button>
               </a>
               <p className="mt-3 text-xs text-ink-400">
-                Cẩm nang mở ở tab mới. Đăng nhập tài khoản Claude trên tab đó để lưu tiến độ học của bạn.
+                Trang học mở ở tab mới. Đăng nhập tài khoản Claude trên tab đó để lưu tiến độ học của bạn.
               </p>
             </div>
           </div>
