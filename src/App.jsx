@@ -22,6 +22,7 @@ const NAP_TRANG = {
   team: () => import('./components/TeamPage'),
   pricing: () => import('./components/BaoGiaPage'),
   daotao: () => import('./components/DaoTaoPage'),
+  camnang: () => import('./components/CamNangPage'),
   documents: () => import('./components/DocumentsPage'),
   notifications: () => import('./components/NotificationsPage'),
 }
@@ -31,6 +32,7 @@ const BaoCaoPage = lazy(NAP_TRANG.baocao)
 const TeamPage = lazy(NAP_TRANG.team)
 const BaoGiaPage = lazy(NAP_TRANG.pricing)
 const DaoTaoPage = lazy(NAP_TRANG.daotao)
+const CamNangPage = lazy(NAP_TRANG.camnang)
 const DocumentsPage = lazy(NAP_TRANG.documents)
 const NotificationsPage = lazy(NAP_TRANG.notifications)
 
@@ -38,7 +40,7 @@ const NotificationsPage = lazy(NAP_TRANG.notifications)
 // Chỉ đọc dạng "#/…" — không đụng tới "#access_token=…" của link đặt lại mật khẩu Supabase.
 const DUONG_DAN = {
   checklist: 'checklist', customers: 'khach-hang', baocao: 'bao-cao', pricing: 'tinh-gia',
-  documents: 'tai-lieu', daotao: 'dao-tao', notifications: 'thong-bao', team: 'nhan-su',
+  documents: 'tai-lieu', daotao: 'dao-tao', camnang: 'cam-nang', notifications: 'thong-bao', team: 'nhan-su',
 }
 function trangTuDiaChi() {
   const m = window.location.hash.match(/^#\/([^/?]+)/)
@@ -221,6 +223,7 @@ export default function App() {
       {page === 'team' && laQuanLy(profile) && <TeamPage currentProfile={profile} />}
       {page === 'pricing' && <BaoGiaPage currentProfile={profile} />}
       {page === 'daotao' && <DaoTaoPage currentProfile={profile} />}
+      {page === 'camnang' && <CamNangPage />}
       {page === 'documents' && <DocumentsPage currentProfile={profile} />}
       {page === 'notifications' && profile && (
         <NotificationsPage currentProfile={profile} onRead={loadUnread} />
