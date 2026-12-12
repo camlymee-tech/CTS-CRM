@@ -4,7 +4,7 @@ import { docNho, ghiNho } from '../lib/nhoTrang'
 import { Phone, CalendarCheck, CircleCheck, BarChart3 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { layNhanSu } from '../lib/nhanSu'
-import { laAdmin, laQuanLy, nhanSuXemDuoc, locNhanSu } from '../lib/quyen'
+import { laAdmin, laQuanLy, nhanSuXemDuoc, locNhanSu, phongCuaNguoi } from '../lib/quyen'
 import { Select, Badge, CanhBaoTaiThieu } from './ui'
 import CustomerDetail from './CustomerDetail'
 import OrderForm from './OrderForm'
@@ -86,13 +86,14 @@ export default function ChecklistPage({ currentProfile, onDoiViec }) {
   const khopLoc = useCallback((saleId) => (!filterSale || saleId === filterSale) && (!filterPhong || idsPhong.has(saleId)), [filterSale, filterPhong, idsPhong])
   const tenSale = (id) => profiles.find((p) => p.id === id)?.full_name || 'Chưa gán'
 
-  // Follow-up đến hạn: ngày dự kiến liên hệ lại là hôm nay, bỏ qua khách đã chốt/đang triển khai/hoàn thành
+  // Follow-up đến hạn: ngày dự kiến liên hệ lại là hôm nay, bỏ qua khách đã chốt/đang triển khai/hoàn thành.
+  // Xếp: hẹn đi đơn → đã gửi báo giá → đã kết bạn zalo → tiềm năng chưa kết bạn zalo → còn lại
   const dungHomNay = useMemo(() => tinhFollowUpHomNay({
-    khach: customers, maDaChot, isAdmin: uids === null, userId: currentProfile?.id, uids, homNay,
+    khach: customers, maDaChot, statuses, isAdmin: uids === null, userId: currentProfile?.id, uids, homNay,
   }).filter((c) => khopLoc(c.sale_id)),
-  [customers, homNay, uids, currentProfile?.id, khopLoc, maDaChot])
+  [customers, homNay, uids, currentProfile?.id, khopLoc, maDaChot, statuses])
 
-  // Khách cần gọi lại: trạng thái đã gửi báo giá / hẹn đi đơn mà 7 ngày chưa liên hệ lại, chưa đổi trạng thái
+  // Cảnh báo quá hạn: trạng thái đã gửi báo giá / hẹn đi đơn mà 7 ngày chưa liên hệ lại, chưa đổi trạng thái
   const canGoiLai = useMemo(() => tinhCanGoiLai({
     khach: customers, logs: logsDoiTT, statuses, isAdmin: uids === null, userId: currentProfile?.id, uids, homNay,
   }).filter((r) => khopLoc(r.saleId)),
@@ -112,7 +113,7 @@ export default function ChecklistPage({ currentProfile, onDoiViec }) {
           <h1 className="font-display text-xl font-bold text-navy-900">Checklist hôm nay</h1>
           <p className="text-sm text-ink-600">
             {new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' })}
-            {' · '}{uids === null ? 'toàn công ty' : isAdmin ? `team ${currentProfile?.phong_ban || ''}` : 'khách của bạn'}
+            {' · '}{uids === null ? 'toàn công ty' : isAdmin ? `team ${phongCuaNguoi(currentProfile).join(', ')}` : 'khách của bạn'}
           </p>
         </div>
         {isAdmin && (
@@ -139,6 +140,12 @@ export default function ChecklistPage({ currentProfile, onDoiViec }) {
         <div className="space-y-4 p-8">
           <MucTieuNgay currentProfile={currentProfile} customers={customers} onMoKhach={setXemKhach} phong={filterPhong} />
 
+          {/* Cảnh báo quá hạn: ngay sau khối "Đặt / chỉnh mục tiêu cho sale" (SRS CRM-10.1) */}
+          {canGoiLai.length > 0 && (
+            <CanhBaoQuaHan ds={canGoiLai} tenSale={tenSale} onOpen={setXemKhach}
+              tenTrangThai={tenTrangThai} classTrangThai={classTrangThai} />
+          )}
+
           {nhacBaoCao.length > 0 && (
             <NhacBaoCaoAds ds={nhacBaoCao} tenSale={tenSale} onMoKhach={setXemKhach} onGhi={(r) => setGhiBaoCao(r)} />
           )}
@@ -157,11 +164,6 @@ export default function ChecklistPage({ currentProfile, onDoiViec }) {
               <p className="mt-2 font-display font-semibold text-navy-900">Không có khách đến hạn follow-up hôm nay</p>
               <p className="mt-1 text-sm text-ink-600">Nhớ đặt ngày chăm sóc tiếp theo khi ghi trao đổi để không bỏ sót khách.</p>
             </div>
-          )}
-
-          {canGoiLai.length > 0 && (
-            <KhachCanGoiLai ds={canGoiLai} tenSale={tenSale} onOpen={setXemKhach}
-              tenTrangThai={tenTrangThai} classTrangThai={classTrangThai} />
           )}
         </div>
       )}
@@ -202,13 +204,13 @@ export default function ChecklistPage({ currentProfile, onDoiViec }) {
   )
 }
 
-// Khách cần gọi lại: trạng thái báo giá / hẹn đi đơn, đã nhiều ngày chưa liên hệ lại
-function KhachCanGoiLai({ ds, tenSale, onOpen, tenTrangThai, classTrangThai }) {
+// Cảnh báo quá hạn (trước gọi là "Khách cần gọi lại"): trạng thái báo giá / hẹn đi đơn, đã nhiều ngày chưa liên hệ lại
+function CanhBaoQuaHan({ ds, tenSale, onOpen, tenTrangThai, classTrangThai }) {
   return (
     <div className="rounded-2xl bg-white p-5 shadow-sm">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Phone size={18} className="text-rose-500" />
-        <h2 className="font-display font-semibold text-navy-900">Khách cần gọi lại ({ds.length})</h2>
+        <h2 className="font-display font-semibold text-navy-900">Cảnh báo quá hạn ({ds.length})</h2>
         <span className="text-xs text-ink-400">· đang ở trạng thái đã gửi báo giá / hẹn đi đơn mà {SO_NGAY_GOI_LAI} ngày chưa liên hệ lại hoặc đổi trạng thái</span>
       </div>
       <div className="overflow-x-auto">

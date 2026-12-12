@@ -95,6 +95,7 @@ export default function CustomerList({ currentProfile }) {
   const [loiTai, setLoiTai] = useState(null)   // tải lỗi giữa chừng → danh sách / các cột có thể thiếu
   const [boLoc, setBoLoc] = useState(BO_LOC_TRONG)
   const [trang, setTrang] = useState(1)
+  const [moiTrang, setMoiTrang] = useState(20)   // số dòng mỗi trang: 20 / 50 / 100
   // Đổi bộ lọc → quay về trang 1
   function datLoc(k, v) {
     if (boLoc[k] === v) return
@@ -279,7 +280,7 @@ export default function CustomerList({ currentProfile }) {
     setSapXep((s) => (s.cot === cot ? { cot, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { cot, dir: cot === 'doanh_thu' || cot === 'trao_doi' ? 'desc' : 'asc' }))
   }
 
-  const phanTrang = useMemo(() => daSapXep.slice((trang - 1) * 20, trang * 20), [daSapXep, trang])
+  const phanTrang = useMemo(() => daSapXep.slice((trang - 1) * moiTrang, trang * moiTrang), [daSapXep, trang, moiTrang])
 
   // Tải Excel: các khách đã tích chọn, hoặc toàn bộ kết quả đang lọc nếu chưa chọn khách nào
   async function taiExcel() {
@@ -459,7 +460,7 @@ export default function CustomerList({ currentProfile }) {
             ) : phanTrang.map((c, idxTrang) => {
               const cuaMinh = c.sale_id === currentProfile?.id || (!isAdmin && !!c.sale_id && !!uids?.has(c.sale_id))
               return (
-                <DongKhach key={c.id} c={c} idx={(trang - 1) * 20 + idxTrang} hien={hien} doRong={doRong}
+                <DongKhach key={c.id} c={c} idx={(trang - 1) * moiTrang + idxTrang} hien={hien} doRong={doRong}
                   dongChon={daChon.has(c.id)} cuaMinh={cuaMinh} coTheXoa={isAdmin || cuaMinh}
                   td={traoDoi[c.id]} soCS={luotCS[c.id] || 0} soTrung={demTrung.get(chuanSo(c.sdt)) || 0}
                   nhatKy={nhatKyGanNhat[c.id]} profileName={profileName} phongBan={phongBanCua(c.sale_id)}
@@ -470,7 +471,8 @@ export default function CustomerList({ currentProfile }) {
           </tbody>
         </table>
       </div>
-      <Phantrang trang={trang} setTrang={setTrang} tong={filtered.length} />
+      <Phantrang trang={trang} setTrang={setTrang} tong={filtered.length}
+        moiTrang={moiTrang} cacMoiTrang={[20, 50, 100]} setMoiTrang={setMoiTrang} />
 
       {quanLyTT && <StatusesModal onClose={() => setQuanLyTT(false)} />}
       {quanLyDM && <DanhMucModal onClose={() => setQuanLyDM(false)} />}

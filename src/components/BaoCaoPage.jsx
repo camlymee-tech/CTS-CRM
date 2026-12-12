@@ -11,8 +11,9 @@ import { homNayLocal } from '../lib/ngay'
 import { SO_NGAY_GOI_LAI } from '../lib/nhacViec'
 import { xuatBangXlsx } from '../lib/baoCaoXlsx'
 import { laAdmin, laQuanLy, laSale } from '../lib/quyen'
-import { tinhBaoCao, duLieuExcel, tiLeChot, tb1, mauChu, hienPt2 } from '../lib/baoCao'
-import { Thanh, Vong, TheKpi, BangChiTietPhong, BangMucTieuPhong } from './baoCao/PhanTuBaoCao'
+import { tinhBaoCao, duLieuExcel, tb1, mauChu, hienPt2 } from '../lib/baoCao'
+import { Thanh, Vong, TheKpi, BangMucTieuPhong } from './baoCao/PhanTuBaoCao'
+import { BangHieuSuat, BangSoSanhPhong, BangChiTietPhong, MaTranChotDon } from './baoCao/BangChiSo'
 
 const TABS = [
   { key: 'tong_quan', label: 'Tổng quan' },
@@ -51,15 +52,31 @@ export default function BaoCaoPage({ currentProfile }) {
     const chiCuaMinh = laSale(currentProfile)
     const truyVanProfiles = layNhanSu()
     // Sale không xem trực tiếp được khách/nhật ký của đồng nghiệp: dùng hàm team_* (chỉ trả số liệu, không có tên/SĐT khách)
+    // Cột cần cho báo cáo; kenh_nguon chỉ có sau migration 51 — chưa chạy thì tải lại không có cột đó
+    const COT_KHACH = 'id, ten_khach, sale_id, trang_thai_cham_soc, khu_vuc, created_at, ngay_lien_he_gan_nhat, ngay_cham_soc_tiep_theo'
+    const taiKhach = async () => {
+      const kq = await layHet(() => supabase.from('customers').select(`${COT_KHACH}, kenh_nguon`).order('id'))
+      return kq.error?.code === '42703' ? layHet(() => supabase.from('customers').select(COT_KHACH).order('id')) : kq
+    }
+    // Sale: hàm team_khach không trả ngày hẹn → lấy riêng ngày hẹn khách của chính mình (để tính tỷ lệ chậm hẹn)
+    const taiKhachSale = async () => {
+      const [kq, hen] = await Promise.all([
+        layHet(() => supabase.rpc('team_khach')),
+        layHet(() => supabase.from('customers').select('id, ngay_cham_soc_tiep_theo').eq('sale_id', currentProfile.id).order('id')),
+      ])
+      if (kq.error || hen.error) return kq.error ? kq : hen
+      const ngayHen = new Map((hen.data || []).map((x) => [x.id, x.ngay_cham_soc_tiep_theo]))
+      return { ...kq, data: (kq.data || []).map((x) => ({ ...x, ngay_cham_soc_tiep_theo: ngayHen.get(x.id) ?? null })) }
+    }
     const [a, b, c, d, e, f] = chiCuaMinh ? await Promise.all([
-      layHet(() => supabase.rpc('team_khach')),
+      taiKhachSale(),
       truyVanProfiles,
       layHet(() => supabase.rpc('team_interactions')),
       layHet(() => supabase.rpc('team_logs')),
       layHet(() => supabase.rpc('team_muc_tieu_so')),
       layHet(() => supabase.rpc('team_muc_tieu_ngay')),
     ]) : await Promise.all([
-      layHet(() => supabase.from('customers').select('id, ten_khach, sale_id, trang_thai_cham_soc, khu_vuc, created_at, ngay_lien_he_gan_nhat').order('id')),
+      taiKhach(),
       truyVanProfiles,
       layHet(() => supabase.from('customer_interactions').select('customer_id, sale_id, ngay_thuc_hien, created_at').order('id')),
       layHet(() => supabase.from('customer_logs').select('customer_id, user_id, hanh_dong, chi_tiet, created_at')
@@ -88,16 +105,14 @@ export default function BaoCaoPage({ currentProfile }) {
     customers, profiles, cs, logs, soMt, chonMt, statuses, trangThai: TRANG_THAI,
     currentProfile, ky, tu, den, locSale, locPhong,
   }), [customers, profiles, cs, logs, soMt, chonMt, statuses, TRANG_THAI, currentProfile, ky, tu, den, locSale, locPhong])
-  const { xemChuaChia, dsPhong, thanhVienLoc, maChua, khachKy, demTT, bangPhong, chiTiet, nhomPhong, tatCa, tenKy } = bc
+  const { xemChuaChia, dsPhong, thanhVienLoc, maChua, khachKy, demTT, bangPhong, chiTiet, nhomPhong, tatCa, tenKy, hieuSuat, maTran, khacTT, quanLyTQ } = bc
   const laAdminHan = laAdmin(currentProfile)
 
   // ===== Excel =====
   function taiExcel() {
-    return xuatBangXlsx(duLieuExcel(tab, bc, TRANG_THAI))
+    return xuatBangXlsx(duLieuExcel(tab, bc))
   }
 
-  const thD = 'border border-navy-800 px-4 py-2.5'
-  const td = 'border border-slate-200 px-4 py-2.5'
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
@@ -128,7 +143,7 @@ export default function BaoCaoPage({ currentProfile }) {
               <Input label="Đến ngày" type="date" value={den} onChange={(e) => setDen(e.target.value)} />
             </>
           )}
-          {laAdminHan && (
+          {(laAdminHan || (quanLy && dsPhong.length > 1)) && (
             <Select label="Phòng" value={locPhong} onChange={(e) => { setLocPhong(e.target.value); setLocSale('') }} className="w-44">
               <option value="">Tất cả phòng</option>
               {dsPhong.map((p) => <option key={p} value={p}>{p}</option>)}
@@ -155,18 +170,17 @@ export default function BaoCaoPage({ currentProfile }) {
             {/* ===== 1. Tổng quan ===== */}
             {tab === 'tong_quan' && (() => {
               const tong = khachKy.length
-              const maChot = TRANG_THAI.filter((b) => b.la_chot).map((b) => b.ma)
-              const soChot = khachKy.filter((c) => maChot.includes(c.trang_thai_cham_soc)).length
+              // Khách chốt = nhóm G (nhận theo tên trạng thái, như các bảng chỉ số) — không dựa vào ô "Tính là đã ký"
+              const soChot = hieuSuat.nhom.G || 0
               const soChua = khachKy.filter((c) => maChua.includes(c.trang_thai_cham_soc)).length
               const daLH = tong - soChua
               const pc = (x) => (tong ? x / tong : 0)
-              const tiLeChotRow = (dem, tongRow) => tiLeChot(dem, tongRow, maChua, maChot)
               return (
                 <>
                   {/* Chỉ số chính */}
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
                     <TheKpi lon tieuDe="Tổng khách hàng" so={tong.toLocaleString('vi-VN')} phu={tenKy} icon={Users} />
-                    <TheKpi tieuDe="Tỷ lệ chốt" so={daLH > 0 ? hienPt2(soChot / daLH) : '—'} phu={`${soChot.toLocaleString('vi-VN')} chốt / ${daLH.toLocaleString('vi-VN')} khách liên hệ được`} tone="emerald" icon={Trophy} />
+                    <TheKpi tieuDe="Chốt / KH liên hệ được" so={daLH > 0 ? hienPt2(soChot / daLH) : '—'} phu={`${soChot.toLocaleString('vi-VN')} chốt / ${daLH.toLocaleString('vi-VN')} khách liên hệ được`} tone="emerald" icon={Trophy} />
                     <TheKpi tieuDe="Đã liên hệ" so={daLH.toLocaleString('vi-VN')} phu={`${hienPt2(pc(daLH))} tổng số khách`} tone="sky" icon={PhoneCall} />
                     <TheKpi tieuDe="Chưa liên hệ" so={soChua.toLocaleString('vi-VN')} phu={soChua ? `${hienPt2(pc(soChua))} — cần gọi sớm` : 'Đã liên hệ hết'} tone="amber" icon={Hourglass} />
                   </div>
@@ -198,59 +212,20 @@ export default function BaoCaoPage({ currentProfile }) {
                     </div>
                   </section>
 
-                  {laAdminHan && (
-                    <section className="rounded-2xl bg-white p-5 shadow-sm">
-                      <h2 className="mb-3 font-display text-base font-semibold text-navy-900">So sánh các phòng</h2>
-                      <div className="overflow-x-auto">
-                        <table className="w-full border-collapse text-sm">
-                          <thead>
-                            <tr className="bg-navy-900 text-left font-semibold text-white">
-                              <th className={thD}>Phòng</th>
-                              <th className={`${thD} text-center`}>Số sale</th>
-                              <th className={`${thD} text-center`}>Tổng khách</th>
-                              {TRANG_THAI.map((b) => <th key={b.ma} className={`${thD} text-center`}>{b.ten}</th>)}
-                              <th className={`${thD} text-center`}>Tỷ lệ chốt</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {bangPhong.length === 0 ? (
-                              <tr><td colSpan={4 + TRANG_THAI.length} className={`${td} py-6 text-center text-ink-400`}>Chưa có dữ liệu.</td></tr>
-                            ) : bangPhong.map((o) => (
-                              <tr key={o.ten} className={o.chua ? 'bg-amber-50/70' : 'odd:bg-white even:bg-slate-50/50'}>
-                                <td className={`${td} font-semibold text-navy-900`}>{o.ten}</td>
-                                <td className={`${td} text-center`}>{o.chua ? '—' : o.soSale}</td>
-                                <td className={`${td} bg-blue-50/60 text-center font-display text-base font-bold text-navy-900`}>{o.tong.toLocaleString('vi-VN')}</td>
-                                {TRANG_THAI.map((b) => <td key={b.ma} className={`${td} text-center ${o.dem[b.ma] ? 'text-navy-900' : 'text-slate-300'}`}>{o.dem[b.ma] || 0}</td>)}
-                                <td className={`${td} text-center font-semibold text-emerald-600`}>{tiLeChotRow(o.dem, o.tong)}</td>
-                              </tr>
-                            ))}
-                            {bangPhong.length > 1 && (() => {
-                              const dem = {}
-                              for (const o of bangPhong) for (const [k, v] of Object.entries(o.dem)) dem[k] = (dem[k] || 0) + v
-                              const t = bangPhong.reduce((a, o) => a + o.tong, 0)
-                              return (
-                                <tr className="bg-navy-900 font-semibold text-white">
-                                  <td className={td}>TỔNG CỘNG</td>
-                                  <td className={`${td} text-center`}>{bangPhong.reduce((a, o) => a + o.soSale, 0)}</td>
-                                  <td className={`${td} text-center font-display text-base`}>{t.toLocaleString('vi-VN')}</td>
-                                  {TRANG_THAI.map((b) => <td key={b.ma} className={`${td} text-center`}>{dem[b.ma] || 0}</td>)}
-                                  <td className={`${td} text-center`}>{tiLeChotRow(dem, t)}</td>
-                                </tr>
-                              )
-                            })()}
-                          </tbody>
-                        </table>
-                      </div>
-                    </section>
-                  )}
+                  {/* Hiệu suất, So sánh phòng: chỉ leader và quản trị (SRS CRM-06.3, CRM-07.1) */}
+                  {quanLyTQ && <BangHieuSuat hs={hieuSuat} khacTT={khacTT} />}
+                  {quanLyTQ && <BangSoSanhPhong bangPhong={bangPhong} tong={hieuSuat} />}
 
                   {!xemChuaChia && (
                   <section className="rounded-2xl bg-white p-5 shadow-sm">
                     <h2 className="mb-1 font-display text-base font-semibold text-navy-900">Chi tiết từng phòng — từng sale</h2>
-                    <p className="mb-3 text-sm text-ink-400">Tổng khách = data mới chia/tìm trong kỳ mà chưa gọi (cột Chưa liên hệ) + khách sale đã liên hệ được trong kỳ, theo trạng thái hiện tại. Mỗi khách tính 1 lần. Tỷ lệ chốt = KH chốt / KH đã liên hệ được.</p>
-                    <BangChiTietPhong chiTiet={chiTiet} trangThai={TRANG_THAI} tiLeChotRow={tiLeChotRow} />
+                    <p className="mb-3 text-sm text-ink-400">Tổng khách = data mới chia/tìm trong kỳ mà chưa gọi (cột Chưa liên hệ) + khách sale đã liên hệ được trong kỳ, theo trạng thái hiện tại. Mỗi khách tính 1 lần. Tỷ lệ chốt = KH chốt / (KH hẹn đi đơn + KH chốt). Chậm hẹn = chăm sóc gần nhất sau ngày hẹn, hoặc đã quá ngày hẹn mà chưa chăm sóc lại (chỉ tính khách có ngày hẹn).</p>
+                    <BangChiTietPhong chiTiet={chiTiet} />
                   </section>
                   )}
+
+                  {/* Ma trận chốt đơn: chỉ leader và quản trị (SRS CRM-09.1) */}
+                  {quanLyTQ && maTran && <MaTranChotDon maTran={maTran} />}
                 </>
               )
             })()}

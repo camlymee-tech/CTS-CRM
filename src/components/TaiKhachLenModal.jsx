@@ -3,48 +3,11 @@ import { Download, Upload, FileSpreadsheet } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { Modal, Button } from './ui'
 import { useTrangThai } from '../lib/StatusContext'
-import { TINH_THANH } from '../lib/constants'
 import { maChuaLienHe } from '../lib/nhacViec'
 import { laQuanLy } from '../lib/quyen'
 import { chuanSo, kiemTraSdt } from '../lib/sdt'
 import { loiDeHieu } from '../lib/loi'
-
-const boDau = (t = '') => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/\s+/g, ' ').trim()
-const chuan = (v) => String(v ?? '').trim()
-
-// Tên cột trong file (so khớp không dấu, không phân biệt hoa thường)
-const COT = {
-  ten: ['ten khach hang', 'ten khach', 'ten'],
-  sdt: ['so dien thoai', 'dien thoai', 'sdt'],
-  nganh: ['nganh hang', 'nganh'],
-  khu_vuc: ['khu vuc', 'tinh thanh', 'khu vuc khach o'],
-  fb: ['link facebook', 'link fb', 'facebook'],
-  shop: ['link shop', 'shop'],
-  tt: ['trang thai'],
-  sale: ['sale phu trach', 'sale', 'nguoi phu trach'],
-}
-const layCot = (row, khoa) => {
-  for (const k of Object.keys(row)) if (COT[khoa].includes(boDau(k).replace(/\*/g, '').trim())) return chuan(row[k])
-  return ''
-}
-
-// Cột SĐT để kiểu số trong Excel thì mất số 0 đầu ("903375889") → thêm lại
-const laySdt = (row) => {
-  const s = layCot(row, 'sdt')
-  return /^[35789]\d{8}$|^2\d{9}$/.test(s) ? '0' + s : s
-}
-
-// Đọc file tải lên. CSV: đọc như chữ UTF-8 để giữ dấu tiếng Việt cả khi file không có BOM
-// (thư viện tự đoán sẽ đọc thành "TÃªn khÃ¡ch hÃ ng"); file không phải UTF-8 thì để thư viện đọc như cũ.
-async function docWorkbook(XLSX, f) {
-  const buf = new Uint8Array(await f.arrayBuffer())
-  if (/\.csv$/i.test(f.name)) {
-    try {
-      return XLSX.read(new TextDecoder('utf-8', { fatal: true }).decode(buf), { type: 'string' })
-    } catch { /* không phải UTF-8 */ }
-  }
-  return XLSX.read(buf, { type: 'array' })
-}
+import { docWorkbook, laySdt, kiemTraDong, taoFileMau } from '../lib/taiKhach'
 
 export default function TaiKhachLenModal({ profiles, currentProfile, onClose, onDone }) {
   const { statuses } = useTrangThai()
@@ -61,15 +24,15 @@ export default function TaiKhachLenModal({ profiles, currentProfile, onClose, on
   const maMacDinh = maChuaLienHe(statuses)[0] || 'chua_lien_he'
 
   async function taiMau() {
-    const XLSX = await import('xlsx')
-    const ws = XLSX.utils.aoa_to_sheet([
-      ['Tên khách hàng *', 'Số điện thoại', 'Ngành hàng', 'Khu vực', 'Link Facebook', 'Link shop', 'Trạng thái', 'Sale phụ trách'],
-      ['Shop Hoa Mai', '0901234567', 'Thời trang nữ', 'Hà Nội', 'https://facebook.com/hoamai', 'https://shopee.vn/hoamai', 'Chưa liên hệ', laAdmin ? 'Tên sale (nếu có)' : ''],
-    ])
-    ws['!cols'] = [{ wch: 26 }, { wch: 16 }, { wch: 20 }, { wch: 18 }, { wch: 30 }, { wch: 30 }, { wch: 20 }, { wch: 22 }]
-    const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, 'Khach hang')
-    XLSX.writeFile(wb, 'Mau_tai_khach_hang_len.xlsx')
+    try {
+      const buf = await taoFileMau({ choGhiSale: laAdmin })
+      const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
+      const a = document.createElement('a'); a.href = url; a.download = 'Mau_tai_khach_hang_len.xlsx'
+      document.body.appendChild(a); a.click(); a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (e) {
+      setLoi('Không tạo được file mẫu: ' + loiDeHieu(e))
+    }
   }
 
   async function docFile(e) {
@@ -96,56 +59,11 @@ export default function TaiKhachLenModal({ profiles, currentProfile, onClose, on
     }
   }
 
-  // Kiểm tra từng dòng
-  const kiemTra = useMemo(() => {
-    if (!rows) return []
-    const sdtTrongFile = new Set()
-    return rows.map((r, i) => {
-      const ten = layCot(r, 'ten')
-      const sdt = laySdt(r)
-      const loiSdt = kiemTraSdt(sdt)
-      const so = loiSdt ? '' : chuanSo(sdt)
-      const canhBao = []
-      let loiDong = ''
-      if (!ten) loiDong = 'Thiếu tên khách hàng'
-      else if (loiSdt) loiDong = loiSdt
-      else if (so.length >= 8 && trungSdt.get(so) === true) loiDong = 'SĐT trùng khách ĐÃ CHỐT'
-      if (!loiDong && so.length >= 8 && sdtTrongFile.has(so)) canhBao.push('SĐT bị lặp trong file → vẫn tải lên')
-      if (so.length >= 8) sdtTrongFile.add(so)
-      if (!loiDong && so.length >= 8 && trungSdt.has(so)) canhBao.push('SĐT trùng khách đã có trong hệ thống → vẫn tải lên (leader và admin sẽ thấy cả hai hồ sơ)')
-
-      const ttTen = layCot(r, 'tt')
-      const tt = ttTen ? ttHoatDong.find((s) => boDau(s.ten) === boDau(ttTen)) : null
-      if (ttTen && !tt) canhBao.push('Trạng thái không khớp → để "Chưa liên hệ"')
-
-      const kvTen = layCot(r, 'khu_vuc')
-      const kv = kvTen ? TINH_THANH.find((t) => boDau(t) === boDau(kvTen)) : null
-      if (kvTen && !kv) canhBao.push('Khu vực không khớp → bỏ trống')
-
-      let saleId = currentProfile.id
-      const saleTen = layCot(r, 'sale')
-      if (laAdmin && saleTen) {
-        const s = profiles.find((p) => boDau(p.full_name) === boDau(saleTen))
-        if (s) saleId = s.id
-        else canhBao.push('Không tìm thấy sale → gán cho chị')
-      }
-      return {
-        stt: i + 2, ten, sdt, loi: loiDong, canhBao,
-        saleTen: profiles.find((p) => p.id === saleId)?.full_name || '',
-        ttTen: (tt || ttHoatong(ttHoatDong, maMacDinh))?.ten || '',
-        payload: {
-          ten_khach: ten, sdt: so || null,
-          nganh_hang: layCot(r, 'nganh') || null,
-          khu_vuc: kv || null,
-          link_fb: layCot(r, 'fb') || null,
-          link_shop: layCot(r, 'shop') || null,
-          trang_thai_cham_soc: tt?.ma || maMacDinh,
-          sale_id: saleId,
-          loai_khach: 'moi', nguon_khach: 'tu_tim',
-        },
-      }
-    })
-  }, [rows, profiles, trungSdt, ttHoatDong, maMacDinh, currentProfile.id, laAdmin])
+  // Kiểm tra từng dòng (lib/taiKhach.js)
+  const kiemTra = useMemo(() => (rows ? kiemTraDong(rows, {
+    profiles, trungSdt, maMacDinh, meId: currentProfile.id, choGhiSale: laAdmin,
+    tenMacDinh: ttHoatDong.find((s) => s.ma === maMacDinh)?.ten || 'Chưa liên hệ',
+  }) : []), [rows, profiles, trungSdt, ttHoatDong, maMacDinh, currentProfile.id, laAdmin])
 
   const hopLe = kiemTra.filter((r) => !r.loi)
   const biLoai = kiemTra.filter((r) => r.loi)
@@ -219,7 +137,7 @@ export default function TaiKhachLenModal({ profiles, currentProfile, onClose, on
                 <table className="w-full border-collapse text-sm">
                   <thead className="sticky top-0">
                     <tr className="bg-slate-100 text-left font-semibold text-navy-900">
-                      <th className={o}>Dòng</th><th className={o}>Tên khách hàng</th><th className={o}>SĐT</th>
+                      <th className={o}>Dòng</th><th className={o}>Tên khách hàng</th><th className={o}>Nguồn KH</th><th className={o}>SĐT</th>
                       <th className={o}>Trạng thái</th><th className={o}>Sale</th><th className={o}>Kết quả</th>
                     </tr>
                   </thead>
@@ -228,6 +146,7 @@ export default function TaiKhachLenModal({ profiles, currentProfile, onClose, on
                       <tr key={r.stt} className={r.loi ? 'bg-rose-50/50' : ''}>
                         <td className={o}>{r.stt}</td>
                         <td className={`${o} font-medium text-navy-900`}>{r.ten || '—'}</td>
+                        <td className={o}>{r.nguonTen || '—'}</td>
                         <td className={o}>{r.sdt || '—'}</td>
                         <td className={o}>{r.ttTen}</td>
                         <td className={o}>{r.saleTen}</td>
@@ -255,8 +174,6 @@ export default function TaiKhachLenModal({ profiles, currentProfile, onClose, on
     </Modal>
   )
 }
-
-function ttHoatong(ds, ma) { return ds.find((s) => s.ma === ma) }
 
 // Liệt kê ĐỦ mọi dòng bị bỏ (không giới hạn 200 như bảng xem trước) + tải ra Excel để sửa
 function DanhSachDongLoi({ ds }) {

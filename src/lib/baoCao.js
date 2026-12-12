@@ -2,7 +2,8 @@
 // Mọi công thức giữ nguyên như khi còn nằm trong BaoCaoPage.jsx.
 import { homNayLocal, ngayLocal, dinhDangNgay } from './ngay'
 import { maChuaLienHe, tinhCanGoiLai, SO_NGAY_GOI_LAI } from './nhacViec'
-import { laAdmin, laLeader, laQuanLy } from './quyen'
+import { laAdmin, laLeader, laQuanLy, laSale, nhanSuXemDuoc, phongCuaNguoi } from './quyen'
+import { nhomTrangThai, tomTatKhach, maTranChot, NHOM, CHI_SO } from './chiSoBaoCao'
 
 // Tỷ lệ 0..1 → "12,34%" (2 số lẻ, kiểu Việt Nam); để trống thì trả chuỗi rỗng
 export const hienPt2 = (v) => (v === '' || v === null || v === undefined ? '' : `${new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v * 100)}%`)
@@ -28,11 +29,6 @@ export const tenPB = (s) => s.phong_ban || 'Chưa có phòng ban'
 export const mauThanh = (p) => (p == null ? 'bg-slate-300' : p >= 1 ? 'bg-emerald-500' : p >= 0.5 ? 'bg-amber-400' : 'bg-rose-400')
 export const mauChu = (p) => (p == null ? 'text-ink-400' : p >= 1 ? 'text-emerald-600' : p >= 0.5 ? 'text-amber-600' : 'text-rose-500')
 
-// Tỷ lệ chốt của 1 dòng: khách chốt ÷ khách liên hệ được (không ở Chưa liên hệ)
-export function tiLeChot(dem, tongRow, maChua, maChot) {
-  const lh = tongRow - maChua.reduce((a, m) => a + (dem[m] || 0), 0)
-  return lh > 0 ? hienPt2(maChot.reduce((a, m) => a + (dem[m] || 0), 0) / lh) : '—'
-}
 
 /**
  * Tính toàn bộ số liệu báo cáo.
@@ -46,15 +42,30 @@ export function tinhBaoCao({ customers, profiles, cs, logs, soMt, chonMt, status
 
   // Phạm vi xem: admin = tất cả phòng · leader và sale = các thành viên cùng phòng ban của mình
   const khongAdmin = profiles.filter((p) => !laAdmin(p))
+  // Leader: những người hàm quyền nhanSuXemDuoc cho xem. Sale: cả phòng — chỉ dùng cho tab Báo cáo mục tiêu như trước;
+  // tab Tổng quan của sale chỉ tính khách của chính mình (SRS CRM-05/06/08), xem dsSaleTQ bên dưới.
+  const idXem = laLeader(currentProfile) ? nhanSuXemDuoc(currentProfile, profiles) : null
   const thanhVien = laAdmin(currentProfile) ? khongAdmin
-    : currentProfile?.phong_ban ? khongAdmin.filter((p) => p.phong_ban === currentProfile.phong_ban)
-      : khongAdmin.filter((p) => p.id === currentProfile?.id)
+    : idXem ? khongAdmin.filter((p) => idXem.has(p.id))
+      : currentProfile?.phong_ban ? khongAdmin.filter((p) => p.phong_ban === currentProfile.phong_ban)
+        : khongAdmin.filter((p) => p.id === currentProfile?.id)
   const xemChuaChia = false   // chỉ xem data chưa chia cho sale nào
-  const dsPhong = [...new Set(thanhVien.map((p) => p.phong_ban).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'))
-  const thanhVienLoc = locPhong ? thanhVien.filter((p) => p.phong_ban === locPhong) : thanhVien
+  // Phòng hiện trong báo cáo của 1 người: leader = mọi phòng mình quản lý (SRS CRM-05 — khách leader trực tiếp phụ trách
+  // tính vào từng phòng đó, dòng TỔNG CỘNG không đếm trùng), người khác = phòng của mình.
+  // Người xem là leader thì chỉ giữ các phòng người đó quản lý.
+  const phongXem = laLeader(currentProfile) ? new Set(phongCuaNguoi(currentProfile)) : null
+  const phongHT = (p) => {
+    const ds = phongCuaNguoi(p).filter((x) => !phongXem || phongXem.has(x))
+    return ds.length ? ds : [tenPB(p)]
+  }
+  const dsPhong = [...new Set(thanhVien.flatMap(phongCuaNguoi).filter((x) => !phongXem || phongXem.has(x)))].sort((a, b) => a.localeCompare(b, 'vi'))
+  const thanhVienLoc = locPhong ? thanhVien.filter((p) => phongCuaNguoi(p).includes(locPhong)) : thanhVien
   const saleDangXem = quanLy && !xemChuaChia ? locSale : ''
   const dsSale = xemChuaChia ? [] : saleDangXem ? thanhVienLoc.filter((p) => p.id === saleDangXem) : thanhVienLoc
   const idSale = new Set(dsSale.map((s) => s.id))
+  // Tab Tổng quan: sale chỉ thấy số liệu của chính mình
+  const dsSaleTQ = laSale(currentProfile) ? dsSale.filter((s) => s.id === currentProfile.id) : dsSale
+  const idSaleTQ = new Set(dsSaleTQ.map((s) => s.id))
 
   const maChua = maChuaLienHe(statuses)
   // Quy ước: đổi trạng thái từ "Chưa liên hệ" sang bất kỳ trạng thái nào = 1 lần KH liên hệ được
@@ -64,7 +75,7 @@ export function tinhBaoCao({ customers, profiles, cs, logs, soMt, chonMt, status
   const laChamSoc = (l) => { const x = tachLog(l); return x.doi && !maChua.includes(x.tu) }
 
   // Dữ liệu đã lọc theo sale
-  const khach = xemChuaChia ? customers.filter((c) => !c.sale_id) : customers.filter((c) => idSale.has(c.sale_id))
+  const khach = xemChuaChia ? customers.filter((c) => !c.sale_id) : customers.filter((c) => idSaleTQ.has(c.sale_id))
   const ngayCs = (x) => ngayLocal(x.ngay_thuc_hien || x.created_at)
 
   // Tính sẵn MỘT lần cho mỗi dòng: ngày (theo giờ máy) + loại nhật ký, rồi gom theo người.
@@ -121,20 +132,42 @@ export function tinhBaoCao({ customers, profiles, cs, logs, soMt, chonMt, status
   // Tổng quan = (data mới chia/tìm trong kỳ mà vẫn chưa gọi) + (khách sale đã liên hệ được trong kỳ), mỗi khách 1 lần, theo trạng thái hiện tại
   const khachKy = (() => {
     const daLienHe = new Set()
-    for (const r of dsLog) if (idSale.has(r.l.user_id) && r.nghe && trongKy(r.ngay)) daLienHe.add(r.l.customer_id)
+    for (const r of dsLog) if (idSaleTQ.has(r.l.user_id) && r.nghe && trongKy(r.ngay)) daLienHe.add(r.l.customer_id)
     return khach.filter((c) => daLienHe.has(c.id) || (trongKy(ngayTaoKhach.get(c)) && maChua.includes(c.trang_thai_cham_soc)))
   })()
   const demTT = trangThai.map((b) => ({ ...b, so: khachKy.filter((c) => c.trang_thai_cham_soc === b.ma).length }))
 
-  // Admin: chia theo từng phòng (thêm dòng "Chưa chia sale" cho khách chưa có sale)
+  // ===== Chỉ số SRS CRM-06..09: nhóm A–H, 5 tỷ lệ, chậm hẹn, ma trận =====
+  const nhomCua = nhomTrangThai(statuses)
+  const khacTT = statuses.filter((s) => s.active !== false && !nhomCua.has(s.ma)).map((s) => s.ten)   // trạng thái không thuộc A–H
+  const csMoiNhat = new Map()   // khách → ngày chăm sóc gần nhất (tab Chăm sóc)
+  for (const r of dsCs) { const k = r.x.customer_id; if (r.ngay && (!csMoiNhat.has(k) || r.ngay > csMoiNhat.get(k))) csMoiNhat.set(k, r.ngay) }
+  const ctxChiSo = { nhomCua, csMoiNhat, homNay: ymd() }
+  const tomTat = (ds) => tomTatKhach(ds, ctxChiSo)
+  const quanLyTQ = laQuanLy(currentProfile)   // admin, leader: thấy Hiệu suất, So sánh phòng, Ma trận
+  // Toàn bộ khách trong phạm vi (mỗi khách 1 lần) — dùng cho bảng Hiệu suất và dòng TỔNG CỘNG
+  const hieuSuat = {
+    ...tomTat(khachKy),
+    soSale: (() => { const co = new Set(khachKy.map((c) => c.sale_id)); return dsSaleTQ.filter((s) => !laLeader(s) || co.has(s.id)).length })(),
+  }
+  const maTran = quanLyTQ ? maTranChot(khachKy, nhomCua) : null
+
+  // So sánh các phòng (admin: mọi phòng · leader: phòng mình quản lý)
   const bangPhong = (() => {
-    if (!laAdmin(currentProfile)) return []
+    if (!quanLyTQ) return []
     const m = new Map()
-    const lay = (k) => { if (!m.has(k)) m.set(k, { ten: k, dem: {}, tong: 0, soSale: 0 }); return m.get(k) }
-    const phongCua = new Map()
-    for (const s of dsSale) { phongCua.set(s.id, tenPB(s)); lay(tenPB(s)).soSale += 1 }
-    for (const c of khachKy) { if (!c.sale_id) continue; const o = lay(phongCua.get(c.sale_id) || 'Chưa có phòng ban'); o.dem[c.trang_thai_cham_soc] = (o.dem[c.trang_thai_cham_soc] || 0) + 1; o.tong += 1 }
-    return [...m.values()].sort((a, b) => a.ten.localeCompare(b.ten, 'vi'))
+    const coKhach = new Set(khachKy.map((c) => c.sale_id))
+    for (const s of dsSaleTQ) {
+      for (const k of phongHT(s)) {
+        if (locPhong && k !== locPhong) continue
+        if (!m.has(k)) m.set(k, { ten: k, soSale: 0, khach: [] })
+        // Số sale = số người hiện ở bảng Chi tiết: mọi sale + leader có khách trực tiếp phụ trách
+        if (!laLeader(s) || coKhach.has(s.id)) m.get(k).soSale += 1
+      }
+    }
+    const phongCua = new Map(dsSaleTQ.map((s) => [s.id, phongHT(s)]))
+    for (const c of khachKy) for (const k of phongCua.get(c.sale_id) || []) m.get(k)?.khach.push(c)
+    return [...m.values()].sort((a, b) => a.ten.localeCompare(b.ten, 'vi')).map((o) => ({ ten: o.ten, soSale: o.soSale, ...tomTat(o.khach) }))
   })()
 
   // Ngày khách đã chuyển từ "Chưa liên hệ" → trong ngày đó các lần đổi tiếp theo chỉ tính là KH liên hệ được, không tính chăm sóc
@@ -145,20 +178,19 @@ export function tinhBaoCao({ customers, profiles, cs, logs, soMt, chonMt, status
   const chiTiet = (() => {
     const m = new Map()
     const khachKyTheoSale = gom(khachKy, (c) => c.sale_id)
-    for (const sl of dsSale) {
+    for (const sl of dsSaleTQ) {
       const mine = khachKyTheoSale.get(sl.id) || []
       if (laLeader(sl) && mine.length === 0) continue
-      const dem = {}
-      for (const c of mine) dem[c.trang_thai_cham_soc] = (dem[c.trang_thai_cham_soc] || 0) + 1
-      const k = tenPB(sl)
-      if (!m.has(k)) m.set(k, [])
-      m.get(k).push({ sale: sl, dem, tong: mine.length })
+      const tt = tomTat(mine)
+      for (const k of phongHT(sl)) {
+        if (locPhong && k !== locPhong) continue
+        if (!m.has(k)) m.set(k, [])
+        m.get(k).push({ sale: sl, mine, ...tt })
+      }
     }
-    return [...m.entries()].sort((x, y) => x[0].localeCompare(y[0], 'vi')).map(([ten, rows]) => {
-      const dem = {}; let tong = 0
-      for (const r of rows) { tong += r.tong; for (const [k, v] of Object.entries(r.dem)) dem[k] = (dem[k] || 0) + v }
-      return { ten, rows, dem, tong }
-    })
+    // Dòng tổng phòng tính lại từ toàn bộ khách của phòng (không lấy trung bình tỷ lệ từng sale)
+    return [...m.entries()].sort((x, y) => x[0].localeCompare(y[0], 'vi'))
+      .map(([ten, rows]) => ({ ten, rows, ...tomTat(rows.flatMap((r) => r.mine)) }))
   })()
 
   // ===== Tab 2: Báo cáo mục tiêu — từng phòng, từng sale, tổng & trung bình =====
@@ -206,27 +238,27 @@ export function tinhBaoCao({ customers, profiles, cs, logs, soMt, chonMt, status
   const tenSaleXem = quanLy ? (xemChuaChia ? 'Data chưa chia' : locSale ? dsSale[0]?.full_name : locPhong ? `Phòng ${locPhong}` : (laLeader(currentProfile) ? `Phòng ${currentProfile.phong_ban || ''}` : 'Tất cả sale')) : `Phòng ${currentProfile?.phong_ban || ''}`
   const phuDe = `Kỳ: ${tenKy} · ${tenSaleXem || ''}`
 
-  return { tuNgay, denNgay, xemChuaChia, dsPhong, thanhVienLoc, maChua, khachKy, demTT, bangPhong, chiTiet, nhomPhong, tatCa, tenKy, phuDe }
+  return { tuNgay, denNgay, xemChuaChia, dsPhong, thanhVienLoc, maChua, khachKy, demTT, bangPhong, chiTiet, nhomPhong, tatCa, tenKy, phuDe,
+    hieuSuat, maTran, khacTT, quanLyTQ }
 }
 
 // Dữ liệu file Excel của tab đang xem (đưa thẳng vào xuatBangXlsx)
-export function duLieuExcel(tab, bc, trangThai) {
-  const { chiTiet, bangPhong, nhomPhong, tatCa, phuDe, tuNgay } = bc
+export function duLieuExcel(tab, bc) {
+  const { chiTiet, nhomPhong, tatCa, phuDe, tuNgay } = bc
   if (tab === 'tong_quan') {
+    // Cùng 17 cột với bảng "Chi tiết từng phòng — từng sale" (SRS CRM-08), thêm cột Phòng ở đầu
+    const pt = (v) => (v == null ? '—' : hienPt2(v))
+    const cot = (o) => [o.tong, ...NHOM.map((n) => o.nhom[n.k] || 0), ...CHI_SO.map((c) => pt(o.tyLe[c.k])), pt(o.chamE), pt(o.chamF)]
     const rows = []
-    const tongCong = { tong: 0, dem: {} }
-    const cong = (o) => { tongCong.tong += o.tong; for (const [k, v] of Object.entries(o.dem)) tongCong.dem[k] = (tongCong.dem[k] || 0) + v }
     for (const g of chiTiet) {
-      for (const r of g.rows) rows.push([g.ten, r.sale.full_name, r.tong, ...trangThai.map((b) => r.dem[b.ma] || 0)])
-      rows.push([`Tổng phòng ${g.ten}`, '', g.tong, ...trangThai.map((b) => g.dem[b.ma] || 0)])
-      cong(g)
+      for (const r of g.rows) rows.push([g.ten, r.sale.full_name, ...cot(r)])
+      rows.push([`Tổng phòng ${g.ten}`, '', ...cot(g)])
     }
-    const chua = bangPhong.find((o) => o.chua)
-    if (chua) { rows.push(['Chưa chia sale', '', chua.tong, ...trangThai.map((b) => chua.dem[b.ma] || 0)]); cong(chua) }
-    if (chiTiet.length > 1 || chua) rows.push(['TỔNG CỘNG', '', tongCong.tong, ...trangThai.map((b) => tongCong.dem[b.ma] || 0)])
+    if (chiTiet.length > 1) rows.push(['TỔNG CỘNG', '', ...cot(bc.hieuSuat)])
     return {
-      tieuDe: 'Tổng quan – khách theo trạng thái (từng phòng, từng sale)', phuDe,
-      heads: ['Phòng', 'Sale', 'Tổng khách', ...trangThai.map((b) => b.ten)],
+      tieuDe: 'Tổng quan – chi tiết từng phòng, từng sale', phuDe,
+      heads: ['Phòng', 'Sale', 'Tổng khách', ...NHOM.map((n) => n.ten), ...CHI_SO.map((c) => c.ten),
+        'Tỷ lệ chậm hẹn chăm sóc lại (KH đã gửi BG)', 'Tỷ lệ chậm hẹn chăm sóc lại (KH hẹn đi đơn)'],
       rows, tenFile: `bao-cao-tong-quan-${tuNgay}.xlsx`,
     }
   }

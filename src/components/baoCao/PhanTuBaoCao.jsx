@@ -68,64 +68,6 @@ export function TheKpi({ tieuDe, so, phu, tone, icon: Icon, lon = false, nho = f
   )
 }
 
-// Chi tiết từng phòng: mỗi phòng là một khối riêng (tên phòng + tóm tắt ở đầu, bảng từng sale, dòng tổng phòng)
-export function BangChiTietPhong({ chiTiet, trangThai, tiLeChotRow }) {
-  if (chiTiet.length === 0) return <p className="py-6 text-center text-sm text-ink-400">Chưa có dữ liệu.</p>
-  const o = 'border border-slate-200 px-3 py-2.5'
-  return (
-    <div className="space-y-6">
-      {chiTiet.map((g) => (
-        <div key={g.ten} className="overflow-hidden rounded-2xl border-2 border-navy-900/15">
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-navy-900 px-5 py-3 text-white">
-            <div className="flex items-center gap-3">
-              <span className="h-8 w-1.5 rounded-full bg-coral-500" />
-              <p className="font-display text-lg font-bold">Phòng {g.ten}</p>
-              <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-medium">{g.rows.length} sale</span>
-            </div>
-            <div className="flex items-center gap-5 text-sm">
-              <span className="text-white/70">Tổng khách <b className="ml-1 font-display text-lg text-white">{g.tong.toLocaleString('vi-VN')}</b></span>
-              <span className="text-white/70">Tỷ lệ chốt <b className="ml-1 font-display text-lg text-emerald-300">{tiLeChotRow(g.dem, g.tong)}</b></span>
-            </div>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] table-fixed border-collapse text-sm">
-              <colgroup>
-                <col style={{ width: '17%' }} /><col style={{ width: '8%' }} />
-                {trangThai.map((b) => <col key={b.ma} />)}
-                <col style={{ width: '8%' }} />
-              </colgroup>
-              <thead>
-                <tr className="bg-slate-100 text-xs font-semibold text-ink-600">
-                  <th className={`${o} text-left`}>Sale</th>
-                  <th className={`${o} text-center`}>Tổng khách</th>
-                  {trangThai.map((b) => <th key={b.ma} className={`${o} text-center leading-tight`}>{b.ten}</th>)}
-                  <th className={`${o} text-center`}>Tỷ lệ chốt</th>
-                </tr>
-              </thead>
-              <tbody>
-                {g.rows.map((r) => (
-                  <tr key={r.sale.id} className="bg-white hover:bg-blue-50/40">
-                    <td className={`${o} font-semibold text-navy-900`}>{r.sale.full_name}</td>
-                    <td className={`${o} text-center font-display text-base font-bold text-navy-900`}>{r.tong.toLocaleString('vi-VN')}</td>
-                    {trangThai.map((b) => <td key={b.ma} className={`${o} text-center ${r.dem[b.ma] ? 'font-semibold text-navy-900' : 'text-slate-300'}`}>{r.dem[b.ma] || 0}</td>)}
-                    <td className={`${o} text-center font-semibold text-emerald-600`}>{tiLeChotRow(r.dem, r.tong)}</td>
-                  </tr>
-                ))}
-                <tr className="bg-amber-50 font-bold text-navy-900">
-                  <td className={o}>Tổng phòng {g.ten}</td>
-                  <td className={`${o} text-center font-display text-base`}>{g.tong.toLocaleString('vi-VN')}</td>
-                  {trangThai.map((b) => <td key={b.ma} className={`${o} text-center`}>{g.dem[b.ma] || 0}</td>)}
-                  <td className={`${o} text-center text-emerald-600`}>{tiLeChotRow(g.dem, g.tong)}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ))}
-    </div>
-  )
-}
-
 // Báo cáo mục tiêu — mỗi phòng một khối riêng: thanh tên phòng (tóm tắt), bảng từng sale, dòng tổng và trung bình
 export function BangMucTieuPhong({ nhomPhong, tatCa, soNgay, tb1 }) {
   const o = 'border border-slate-200 px-3 py-2.5'

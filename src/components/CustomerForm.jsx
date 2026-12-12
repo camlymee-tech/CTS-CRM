@@ -1,15 +1,19 @@
 import { useEffect, useState } from 'react'
 import { TriangleAlert, Upload } from 'lucide-react'
 import { supabase } from '../supabaseClient'
-import { Modal, Input, Select, Button, Badge } from './ui'
+import { Modal, Input, Select, Button, Badge, ChonTinh } from './ui'
 import { useTrangThai } from '../lib/StatusContext'
-import { TINH_THANH } from '../lib/constants'
+import { KENH_NGUON_OPTIONS } from '../lib/constants'
+import { maChuaLienHe } from '../lib/nhacViec'
+import { homNayLocal } from '../lib/ngay'
 import { chuanSo, kiemTraSdt } from '../lib/sdt'
 import { loiDeHieu } from '../lib/loi'
 import { layNhanSu } from '../lib/nhanSu'
 
 export default function CustomerForm({ customer, profiles, currentProfile, onClose, onSaved, onTaiFile }) {
-  const { options: TRANG_THAI, tenTrangThai, classTrangThai, maTaoDon } = useTrangThai()
+  const { options: TRANG_THAI, statuses, tenTrangThai, classTrangThai, maTaoDon } = useTrangThai()
+  // Khách mới luôn bắt đầu ở "Chưa liên hệ", không cho chọn (SRS CRM-04.1) — mở khoá trong hồ sơ khi đã có cuộc gọi nghe máy
+  const maMoi = maChuaLienHe(statuses)[0] || 'chua_lien_he'
   const isEdit = !!customer
   const trangThaiCu = customer?.trang_thai_cham_soc || null
   const [form, setForm] = useState({
@@ -28,7 +32,8 @@ export default function CustomerForm({ customer, profiles, currentProfile, onClo
     nganh_hang: customer?.nganh_hang || '',
     loai_khach: customer?.loai_khach || 'moi',
     nguon_khach: customer?.nguon_khach || 'tu_tim',
-    trang_thai_cham_soc: customer?.trang_thai_cham_soc || 'chua_lien_he',
+    trang_thai_cham_soc: customer?.trang_thai_cham_soc || maMoi,
+    kenh_nguon: customer?.kenh_nguon || '',
     sale_id: customer?.sale_id || currentProfile?.id || '',
     ngay_cham_soc_tiep_theo: customer?.ngay_cham_soc_tiep_theo || '',
     ghi_chu: customer?.ghi_chu || '',
@@ -95,6 +100,13 @@ export default function CustomerForm({ customer, profiles, currentProfile, onClo
       nguoi_dai_dien: form.nguoi_dai_dien || null,
       chuc_vu: form.chuc_vu || null,
       email: form.email || null,
+      kenh_nguon: form.kenh_nguon || null,
+    }
+    if (!isEdit) payload.trang_thai_cham_soc = maMoi
+    // Chưa chạy migration 51 (chưa có cột kenh_nguon) mà không chọn nguồn → không gửi cột này, tránh lỗi lưu
+    if (!payload.kenh_nguon) delete payload.kenh_nguon
+    if (payload.ngay_cham_soc_tiep_theo && payload.ngay_cham_soc_tiep_theo < homNayLocal()) {
+      setSaving(false); setError('Ngày chăm sóc tiếp theo không được là ngày đã qua.'); return
     }
     const { data, error } = isEdit
       ? await supabase.from('customers').update(payload).eq('id', customer.id).select().single()
@@ -119,6 +131,11 @@ export default function CustomerForm({ customer, profiles, currentProfile, onClo
       <form onSubmit={handleSubmit} className="grid grid-cols-2 gap-4">
         <Input label="Tên khách hàng *" required value={form.ten_khach}
           onChange={(e) => setForm({ ...form, ten_khach: e.target.value })} />
+        <Select label="Nguồn khách hàng" value={form.kenh_nguon}
+          onChange={(e) => setForm({ ...form, kenh_nguon: e.target.value })}>
+          <option value="">-- Chọn nguồn --</option>
+          {KENH_NGUON_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </Select>
         <div>
           <Input label="Số điện thoại" value={form.sdt}
             onChange={(e) => setForm({ ...form, sdt: e.target.value.replace(/[\s.-]/g, '') })}
@@ -129,11 +146,8 @@ export default function CustomerForm({ customer, profiles, currentProfile, onClo
         <Input label="Ngành hàng" value={form.nganh_hang}
           onChange={(e) => setForm({ ...form, nganh_hang: e.target.value })}
           placeholder="Thời trang, mỹ phẩm..." />
-        <Select label="Khu vực khách ở (tỉnh / thành)" value={form.khu_vuc}
-          onChange={(e) => setForm({ ...form, khu_vuc: e.target.value })}>
-          <option value="">-- Chọn tỉnh / thành --</option>
-          {TINH_THANH.map((t) => <option key={t} value={t}>{t}</option>)}
-        </Select>
+        <ChonTinh label="Khu vực khách ở (tỉnh / thành)" value={form.khu_vuc}
+          onChange={(v) => setForm({ ...form, khu_vuc: v })} />
         <Input label="Link Facebook cá nhân" value={form.link_fb}
           onChange={(e) => setForm({ ...form, link_fb: e.target.value })}
           placeholder="https://facebook.com/..." />
@@ -179,7 +193,9 @@ export default function CustomerForm({ customer, profiles, currentProfile, onClo
           </div>
         )}
 
-        <Select label="Trạng thái chăm sóc" value={form.trang_thai_cham_soc}
+        <Select label="Trạng thái chăm sóc" value={form.trang_thai_cham_soc} disabled={!isEdit}
+          title={isEdit ? '' : 'Khách mới luôn là "Chưa liên hệ". Đổi được trong hồ sơ khách sau khi có cuộc gọi nghe máy.'}
+          className={isEdit ? '' : 'cursor-not-allowed bg-slate-100 text-ink-600'}
           onChange={(e) => setForm({ ...form, trang_thai_cham_soc: e.target.value })}>
           {TRANG_THAI.map((o) => <option key={o.ma} value={o.ma}>{o.ten}</option>)}
         </Select>
@@ -189,7 +205,7 @@ export default function CustomerForm({ customer, profiles, currentProfile, onClo
           {profiles.map((p) => <option key={p.id} value={p.id}>{p.full_name || p.id}</option>)}
         </Select>
 
-        <Input label="Ngày chăm sóc tiếp theo" type="date" value={form.ngay_cham_soc_tiep_theo || ''}
+        <Input label="Ngày chăm sóc tiếp theo" type="date" min={homNayLocal()} value={form.ngay_cham_soc_tiep_theo || ''}
           onChange={(e) => setForm({ ...form, ngay_cham_soc_tiep_theo: e.target.value })} />
 
         {chotDon && (

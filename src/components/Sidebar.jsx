@@ -46,7 +46,7 @@ export default function Sidebar({ current, onNavigate, profile, onChangePassword
               )}
               {showViecCan && (
                 <span
-                  title={`Cần xử lý: ${viecCan.followUp} follow-up đến hạn, ${viecCan.canGoiLai} khách cần gọi lại, ${viecCan.baoCaoAds} nhắc báo cáo chỉ số ADS`}
+                  title={`Cần xử lý: ${viecCan.followUp} follow-up đến hạn, ${viecCan.canGoiLai} khách quá hạn chăm sóc, ${viecCan.baoCaoAds} nhắc báo cáo chỉ số ADS`}
                   className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 text-[11px] font-semibold text-white">
                   {viecCan.tong > 99 ? '99+' : viecCan.tong}
                 </span>

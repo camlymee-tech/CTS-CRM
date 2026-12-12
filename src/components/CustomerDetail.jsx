@@ -5,14 +5,15 @@ import { X, Phone, Plus, Link2, Store, HandHeart } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { layNhanSu } from '../lib/nhanSu'
 import { loiDeHieu } from '../lib/loi'
-import { laAdmin, laLeader } from '../lib/quyen'
+import { laAdmin, laLeader, laQuanLy, nhanSuXemDuoc } from '../lib/quyen'
 import { Button, Select, Badge } from './ui'
 import { useTrangThai } from '../lib/StatusContext'
 import OrderForm from './OrderForm'
 import DanhSachBaoGia from './DanhSachBaoGia'
 import { BaoGiaEditor } from './BaoGiaPage'
 import { goiQuaCallio } from '../lib/callioExtension'
-import { ngayLocal } from '../lib/ngay'
+import { ngayLocal, homNayLocal, congNgay } from '../lib/ngay'
+import { maChuaLienHe, maCanGoiLai } from '../lib/nhacViec'
 import { chuanSo, kiemTraSdt } from '../lib/sdt'
 import { formatVnd } from '../lib/constants'
 import TabThongTin, { Field } from './hoSoKhach/TabThongTin'
@@ -22,7 +23,7 @@ import { goiHamCallio } from '../lib/callio'
 import TabNhatKy from './hoSoKhach/TabNhatKy'
 
 export default function CustomerDetail({ customer: khachBanDau, currentProfile, onClose, onChanged }) {
-  const { options: TRANG_THAI, tenTrangThai, classTrangThai, laKhachChung, maTaoDon } = useTrangThai()
+  const { options: TRANG_THAI, statuses, tenTrangThai, classTrangThai, laKhachChung, maTaoDon } = useTrangThai()
   const [customer, setCustomer] = useState(khachBanDau)
   const [tab, setTab] = useState('thong_tin')
   const [baoGiaMo, setBaoGiaMo] = useState(null)   // null = đóng · {} = báo giá mới · {…} = mở báo giá đã lưu
@@ -54,9 +55,8 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
   const chung = laKhachChung(customer)
   const isAdmin = laAdmin(currentProfile)
   const [hoiGoi, setHoiGoi] = useState(false)   // hộp xác nhận trước khi gọi qua Callio
-  // Leader sửa được khách của sale cùng phòng ban
-  const cuaTeam = laLeader(currentProfile) && !!currentProfile.phong_ban &&
-    profiles.find((p) => p.id === customer.sale_id)?.phong_ban === currentProfile.phong_ban
+  // Leader sửa được khách của sale thuộc các phòng mình quản lý
+  const cuaTeam = laLeader(currentProfile) && !!customer.sale_id && !!nhanSuXemDuoc(currentProfile, profiles)?.has(customer.sale_id)
   const suaDuoc = cuaMinh || cuaTeam || isAdmin || chung || !customer.sale_id
 
   // oxlint-disable-next-line react-hooks/exhaustive-deps, react/set-state-in-effect -- tải lại khi mở hồ sơ khác
@@ -104,21 +104,6 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
     setMsg(''); load(); onChanged?.()
   }
 
-  async function doiTrangThai(tt) {
-    const truoc = customer.trang_thai_cham_soc
-    const { error } = await supabase.from('customers')
-      .update({ trang_thai_cham_soc: tt }).eq('id', customer.id)
-    if (error) { setMsg('Lỗi: ' + loiDeHieu(error)); return }
-    const moi = { ...customer, trang_thai_cham_soc: tt }
-    setCustomer(moi)
-    load(); onChanged?.()
-
-    // Vừa chuyển sang Chốt hợp đồng -> mở form tạo đơn dịch vụ ngay tại đây
-    if (maTaoDon.includes(tt) && !maTaoDon.includes(truoc)) {
-      setDonMoi(true)
-    }
-  }
-
   // Tổng giá trị đơn (giá bán, đã gồm VAT) — bỏ đơn đã huỷ, giống cột Doanh thu ở danh sách khách
   const tongGiaTriDon = donHang.filter((o) => o.trang_thai !== 'huy').reduce((s, o) => s + (Number(o.gia_tri) || 0), 0)
 
@@ -136,6 +121,8 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
     loai_khach: customer.loai_khach || '',
     sale_id: customer.sale_id || '',
     ngay_cham_soc_tiep_theo: customer.ngay_cham_soc_tiep_theo || '',
+    trang_thai_cham_soc: customer.trang_thai_cham_soc || '',
+    kenh_nguon: customer.kenh_nguon || '',
     ten_tieu_de_bena: customer.ten_tieu_de_bena || '',
     nguoi_dai_dien: customer.nguoi_dai_dien || '',
     chuc_vu: customer.chuc_vu || '',
@@ -145,29 +132,88 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
   })
   const [dangLuuTT, setDangLuuTT] = useState(false)
   const [luuXongTT, setLuuXongTT] = useState('')
+  const [loiTT, setLoiTT] = useState('')   // lỗi khi bấm Lưu thông tin (hiện cạnh nút Lưu)
+
+  // ===== Trạng thái khách (SRS CRM-03, CRM-04) =====
+  // Chọn trạng thái ở cột trái chỉ đưa vào phần chờ lưu của tab Thông tin; bấm "Lưu thông tin" mới ghi cùng các ô khác.
+  const maChua = maChuaLienHe(statuses)
+  const maHen = maCanGoiLai(statuses)   // "KH đã gửi báo giá", "KH hẹn đi đơn": bắt buộc ngày Chăm sóc tiếp theo
+  // Khách đang "Chưa liên hệ" chỉ đổi được trạng thái khi Callio có cuộc gọi nghe máy; quản lý được mở khoá tay
+  const coNgheMay = (cuocGoi || []).some((c) => c.trang_thai === 'nghe_may')
+  const [moKhoaTay, setMoKhoaTay] = useState(false)
+  const khoaTrangThai = maChua.includes(customer.trang_thai_cham_soc) && !coNgheMay && !moKhoaTay
+  const lyDoKhoa = dangTaiGoi || cuocGoi === null ? 'Đang kiểm tra cuộc gọi trên Callio…'
+    : loiGoi ? 'Chưa kiểm tra được cuộc gọi trên Callio nên chưa đổi được trạng thái.'
+      : 'Khách chưa có cuộc gọi nghe máy (Callio) nên chưa đổi được trạng thái.'
+  // Không cho quay lại "Chưa liên hệ" (SRS.1 CRM-04.7): trạng thái ĐÃ LƯU khác "Chưa liên hệ" và
+  // (đã có cuộc gọi nghe máy, hoặc nhật ký cho thấy khách từng được chuyển khỏi "Chưa liên hệ" — database cũng chặn theo nhật ký)
+  const daRoiChuaLH = logs.some((l) => {
+    if (l.hanh_dong !== 'Đổi trạng thái') return false
+    const [cu, moi] = String(l.chi_tiet || '').split(' → ')
+    return maChua.includes(cu) && !maChua.includes(moi)
+  })
+  const camVeChuaLH = !!customer.trang_thai_cham_soc && !maChua.includes(customer.trang_thai_cham_soc) && (coNgheMay || daRoiChuaLH)
+  const [nhacNgay, setNhacNgay] = useState(false)   // bôi đỏ ô "Chăm sóc tiếp theo" sau khi tự điền +7 ngày
+  const doiTrangThaiChoLuu = formTT.trang_thai_cham_soc !== (customer.trang_thai_cham_soc || '')
+
+  function chonTrangThai(tt) {
+    const daLuu = customer.trang_thai_cham_soc || ''
+    setFormTT((f) => {
+      const moi = { ...f, trang_thai_cham_soc: tt }
+      // Chọn lại đúng trạng thái đang lưu → trả lại ngày hẹn đang lưu (không tự cộng 7 ngày)
+      if (tt === daLuu) moi.ngay_cham_soc_tiep_theo = customer.ngay_cham_soc_tiep_theo || ''
+      // Chuyển sang báo giá / hẹn đi đơn (kể cả báo giá ↔ hẹn đi đơn) → tự điền hôm nay + 7 ngày, sửa được
+      else if (maHen.includes(tt) && tt !== f.trang_thai_cham_soc) moi.ngay_cham_soc_tiep_theo = congNgay(homNayLocal(), 7)
+      return moi
+    })
+    setNhacNgay(tt !== daLuu && maHen.includes(tt))
+    setLoiTT('')
+  }
 
   async function luuThongTin(e) {
     e.preventDefault()
     const loiSdt = kiemTraSdt(formTT.sdt)
-    if (loiSdt) { setMsg(loiSdt); return }
+    if (loiSdt) { setLoiTT(loiSdt); return }
+    const ttMoi = formTT.trang_thai_cham_soc
+    if (doiTrangThaiChoLuu && maHen.includes(ttMoi) && !formTT.ngay_cham_soc_tiep_theo) {
+      setNhacNgay(true)
+      setLoiTT(`Trạng thái "${tenTrangThai(ttMoi)}" cần có ngày Chăm sóc tiếp theo.`)
+      return
+    }
+    const ngayMoi = formTT.ngay_cham_soc_tiep_theo
+    if (ngayMoi && ngayMoi !== (customer.ngay_cham_soc_tiep_theo || '') && ngayMoi < homNayLocal()) {
+      setLoiTT('Ngày chăm sóc tiếp theo không được là ngày đã qua.')
+      return
+    }
+    if (!window.confirm('Bạn có chắc chắn muốn lưu thông tin?')) return
     setDangLuuTT(true)
     const patch = { ...formTT, sdt: chuanSo(formTT.sdt) }
     for (const k of Object.keys(patch)) {
       if (!Array.isArray(patch[k]) && patch[k] === '') patch[k] = null
     }
+    if (!patch.trang_thai_cham_soc) delete patch.trang_thai_cham_soc
+    // Chưa chạy migration 51 thì khách không có cột kenh_nguon → không gửi cột này, tránh lỗi lưu
+    if (!('kenh_nguon' in customer)) delete patch.kenh_nguon
+    const truoc = customer.trang_thai_cham_soc
     const { error } = await supabase.from('customers').update(patch).eq('id', customer.id)
     setDangLuuTT(false)
     if (error) {
-      setMsg(error.message.includes('SDT_TRUNG')
+      setLoiTT(error.message.includes('SDT_TRUNG')
         ? 'Số điện thoại này đã thuộc về một khách hàng khác trong hệ thống.'
         : 'Không lưu được: ' + loiDeHieu(error))
       return
     }
-    setMsg('')
+    setMsg(''); setLoiTT(''); setNhacNgay(false)
     setCustomer((c) => ({ ...c, ...patch }))
     if ('sdt' in patch && patch.sdt !== customer.sdt) setCuocGoi(null)   // đổi số điện thoại → tải lại cuộc gọi
     setLuuXongTT('Đã lưu')
     setTimeout(() => setLuuXongTT(''), 1500)
+    if (patch.trang_thai_cham_soc && patch.trang_thai_cham_soc !== truoc) {
+      setMoKhoaTay(false)
+      load()   // tải lại nhật ký (có dòng đổi trạng thái mới)
+      // Vừa chuyển sang Chốt hợp đồng -> mở form tạo đơn dịch vụ ngay tại đây
+      if (maTaoDon.includes(patch.trang_thai_cham_soc) && !maTaoDon.includes(truoc)) setDonMoi(true)
+    }
     onChanged?.()
   }
 
@@ -234,10 +280,32 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
 
           <div className="mt-3">
             {suaDuoc ? (
-              <Select value={customer.trang_thai_cham_soc} onChange={(e) => doiTrangThai(e.target.value)}
-                className="w-full py-1.5 text-sm">
-                {TRANG_THAI.map((o) => <option key={o.ma} value={o.ma}>{o.ten}</option>)}
-              </Select>
+              <>
+                {/* Bấm vào ô trạng thái ở bất kỳ tab nào → về ngay tab Thông tin (SRS CRM-03.1) */}
+                <Select value={formTT.trang_thai_cham_soc} disabled={khoaTrangThai}
+                  onMouseDown={() => setTab('thong_tin')} onFocus={() => setTab('thong_tin')}
+                  onChange={(e) => chonTrangThai(e.target.value)}
+                  className={`w-full py-1.5 text-sm ${khoaTrangThai ? 'cursor-not-allowed bg-slate-100 text-ink-600' : doiTrangThaiChoLuu ? 'border-amber-400! bg-amber-50' : ''}`}>
+                  {!TRANG_THAI.some((o) => o.ma === formTT.trang_thai_cham_soc) && (
+                    <option value={formTT.trang_thai_cham_soc}>{tenTrangThai(formTT.trang_thai_cham_soc)}</option>
+                  )}
+                  {TRANG_THAI.map((o) => {
+                    const cam = camVeChuaLH && maChua.includes(o.ma)
+                    return <option key={o.ma} value={o.ma} disabled={cam}>{o.ten}{cam ? ' (không chọn lại được)' : ''}</option>
+                  })}
+                </Select>
+                {khoaTrangThai && (
+                  <p className="mt-1 text-xs text-ink-400">
+                    {lyDoKhoa}
+                    {laQuanLy(currentProfile) && (
+                      <button type="button" onClick={() => setMoKhoaTay(true)} className="ml-1 font-medium text-sky-700 hover:underline">Mở khoá</button>
+                    )}
+                  </p>
+                )}
+                {doiTrangThaiChoLuu && (
+                  <p className="mt-1 text-xs text-amber-700">Chưa lưu — bấm "Lưu thông tin" ở tab Thông tin.</p>
+                )}
+              </>
             ) : (
               <Badge className={classTrangThai(customer.trang_thai_cham_soc)}>
                 {tenTrangThai(customer.trang_thai_cham_soc)}
@@ -291,7 +359,8 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
             <>
               {tab === 'thong_tin' && (
                 <TabThongTin customer={customer} suaDuoc={suaDuoc} formTT={formTT} setFormTT={setFormTT}
-                  onLuu={luuThongTin} dangLuuTT={dangLuuTT} luuXongTT={luuXongTT}
+                  onLuu={luuThongTin} dangLuuTT={dangLuuTT} luuXongTT={luuXongTT} loiTT={loiTT}
+                  nhacNgay={nhacNgay} coKenhNguon={'kenh_nguon' in customer}
                   currentProfile={currentProfile} profiles={profiles} />
               )}
 
@@ -327,7 +396,10 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
           <AddInteraction customerId={customer.id} currentProfile={currentProfile}
             ngayHen={customer.ngay_cham_soc_tiep_theo}
             onAdded={(ngayMoi) => {
-              if (ngayMoi !== undefined) setCustomer({ ...customer, ngay_cham_soc_tiep_theo: ngayMoi })
+              if (ngayMoi !== undefined) {
+                setCustomer({ ...customer, ngay_cham_soc_tiep_theo: ngayMoi })
+                setFormTT((f) => ({ ...f, ngay_cham_soc_tiep_theo: ngayMoi }))   // để bấm Lưu thông tin không ghi đè lại ngày cũ
+              }
               load(); onChanged?.()
             }} />
         )}

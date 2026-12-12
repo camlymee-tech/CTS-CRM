@@ -3,11 +3,14 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../supabaseClient'
 import { laLeader, locNhanSu } from '../../lib/quyen'
-import { TINH_THANH } from '../../lib/constants'
+import { tinhKemMien, KENH_NGUON_OPTIONS, labelOf } from '../../lib/constants'
 import { kiemTraSdt } from '../../lib/sdt'
-import { Button, Select, Input } from '../ui'
+import { homNayLocal } from '../../lib/ngay'
+import { Button, Select, Input, ChonTinh } from '../ui'
 
-export default function TabThongTin({ customer, suaDuoc, formTT, setFormTT, onLuu, dangLuuTT, luuXongTT, currentProfile, profiles }) {
+// nhacNgay: bôi đỏ ô Chăm sóc tiếp theo (vừa tự điền +7 ngày khi chuyển sang báo giá / hẹn đi đơn)
+// coKenhNguon: database đã có cột Nguồn khách hàng (đã chạy migration 51)
+export default function TabThongTin({ customer, suaDuoc, formTT, setFormTT, onLuu, dangLuuTT, luuXongTT, loiTT, nhacNgay, coKenhNguon, currentProfile, profiles }) {
   const loiSdt = kiemTraSdt(formTT.sdt)
   return (
     <>
@@ -17,15 +20,19 @@ export default function TabThongTin({ customer, suaDuoc, formTT, setFormTT, onLu
           <div className="grid grid-cols-2 gap-x-4 gap-y-3">
             <Input label="Tên khách hàng" value={formTT.ten_khach}
               onChange={(e) => setFormTT({ ...formTT, ten_khach: e.target.value })} />
+            {coKenhNguon && (
+              <Select label="Nguồn khách hàng" value={formTT.kenh_nguon}
+                onChange={(e) => setFormTT({ ...formTT, kenh_nguon: e.target.value })}>
+                <option value="">-- Chọn nguồn --</option>
+                {KENH_NGUON_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </Select>
+            )}
             <Input label="Link Facebook" value={formTT.link_fb}
               onChange={(e) => setFormTT({ ...formTT, link_fb: e.target.value })} />
             <Input label="Link shop" value={formTT.link_shop}
               onChange={(e) => setFormTT({ ...formTT, link_shop: e.target.value })} />
-            <Select label="Khu vực khách ở" value={formTT.khu_vuc}
-              onChange={(e) => setFormTT({ ...formTT, khu_vuc: e.target.value })}>
-              <option value="">-- Chọn tỉnh / thành --</option>
-              {TINH_THANH.map((t) => <option key={t} value={t}>{t}</option>)}
-            </Select>
+            <ChonTinh label="Khu vực khách ở" value={formTT.khu_vuc}
+              onChange={(v) => setFormTT({ ...formTT, khu_vuc: v })} />
             <div>
               <Input label="Số điện thoại" value={formTT.sdt}
                 onChange={(e) => setFormTT({ ...formTT, sdt: e.target.value.replace(/[\s.-]/g, '') })}
@@ -39,8 +46,14 @@ export default function TabThongTin({ customer, suaDuoc, formTT, setFormTT, onLu
               <option value="">-- Chưa gán --</option>
               {(laLeader(currentProfile) ? locNhanSu(currentProfile, profiles) : profiles).map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
             </Select>
-            <Input label="Chăm sóc tiếp theo" type="date" value={formTT.ngay_cham_soc_tiep_theo}
-              onChange={(e) => setFormTT({ ...formTT, ngay_cham_soc_tiep_theo: e.target.value })} />
+            <div>
+              {/* Lịch không cho chọn ngày đã qua. Khách cũ đang có ngày quá hạn: lấy ngày đó làm mốc, để form vẫn lưu được */}
+              <Input label="Chăm sóc tiếp theo" type="date" value={formTT.ngay_cham_soc_tiep_theo}
+                min={customer.ngay_cham_soc_tiep_theo && customer.ngay_cham_soc_tiep_theo < homNayLocal() ? customer.ngay_cham_soc_tiep_theo : homNayLocal()}
+                onChange={(e) => setFormTT({ ...formTT, ngay_cham_soc_tiep_theo: e.target.value })}
+                className={nhacNgay ? 'border-rose-500! bg-rose-50 ring-2 ring-rose-200' : ''} />
+              {nhacNgay && <p className="mt-1 text-xs text-rose-600">Đã tự điền hôm nay + 7 ngày, có thể sửa. Bắt buộc với trạng thái này.</p>}
+            </div>
           </div>
 
           <div className="flex items-center gap-3">
@@ -48,14 +61,16 @@ export default function TabThongTin({ customer, suaDuoc, formTT, setFormTT, onLu
               {dangLuuTT ? 'Đang lưu...' : 'Lưu thông tin'}
             </Button>
             {luuXongTT && <span className="text-sm text-emerald-600">{luuXongTT}</span>}
+            {loiTT && <span className="text-sm text-rose-600">{loiTT}</span>}
           </div>
         </form>
       ) : (
         <div className="space-y-5">
           <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
             <Field label="Số điện thoại" value={customer.sdt} />
+            {coKenhNguon && <Field label="Nguồn khách hàng" value={customer.kenh_nguon ? labelOf(KENH_NGUON_OPTIONS, customer.kenh_nguon) : ''} />}
             <Field label="Ngành hàng" value={customer.nganh_hang} />
-            <Field label="Khu vực khách ở" value={customer.khu_vuc} />
+            <Field label="Khu vực khách ở" value={tinhKemMien(customer.khu_vuc)} />
             <Field label="Chăm sóc tiếp theo" value={customer.ngay_cham_soc_tiep_theo} />
           </div>
         </div>

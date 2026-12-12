@@ -51,9 +51,13 @@ function ThongTinChung({ st, up }) {
 }
 
 // ================= BẢNG KHAI BÁO THUẾ (Uỷ thác) =================
-function BangThue({ st, up, khoa = false, phang = false, tieuDe }) {
+// suaTienHang: cho sửa tay cột Tiền hàng (VND) — chỉ dịch vụ Mua bán và Uỷ thác (SRS CRM-11).
+// Sửa SL, đơn giá tệ hoặc tỷ giá tệ thì bỏ số sửa tay, tính lại SL × đơn giá × tỷ giá.
+function BangThue({ st, up, khoa = false, phang = false, tieuDe, suaTienHang = false }) {
   const th = useMemo(() => tinhThue(st), [st])
   const setSp = (i, p) => up({ sp: st.sp.map((x, j) => (j === i ? { ...x, ...p } : x)) })
+  const setSpTinhLai = (i, p) => setSp(i, { ...p, tienHangTay: '' })
+  const doiTyGiaTe = (v) => up({ tyGiaTe: v, sp: st.sp.map((x) => ({ ...x, tienHangTay: '' })) })
   const heads = ['STT', 'Sản phẩm', 'Số lượng', 'Đơn giá khách báo (tệ)', 'Giá trị (tệ)', 'Tiền hàng (VND)', 'Đơn giá khai (USD)', 'Giá trị khai (USD)', 'Giá trị khai (VND)', 'TS thuế NK (%)', 'TS GTGT (%)', 'CBPG (%)', 'TTDB (%)', 'BVMT (VND)', 'Thuế NK', 'CBPG', 'TTDB', 'Thuế GTGT', 'Tổng thuế', '']
   return (
     <div className={phang ? 'overflow-x-auto' : 'overflow-x-auto rounded-2xl bg-white p-4 shadow-sm'}>
@@ -62,7 +66,7 @@ function BangThue({ st, up, khoa = false, phang = false, tieuDe }) {
         <div className="flex flex-wrap items-center gap-4">
           <label className="flex items-center gap-2 text-sm"><span className="font-medium text-navy-900">Tỷ giá tệ (VND)</span>
             {khoa ? <span className="font-semibold text-navy-900">{vnd(so(st.tyGiaTe))}</span>
-              : <span className="w-28"><O v={st.tyGiaTe} set={(v) => up({ tyGiaTe: v })} /></span>}</label>
+              : <span className="w-28"><O v={st.tyGiaTe} set={doiTyGiaTe} /></span>}</label>
           <label className="flex items-center gap-2 text-sm"><span className="font-medium text-navy-900">Tỷ giá USD (VND)</span>
             <span className="w-28"><O v={st.tyGiaUsd} set={(v) => up({ tyGiaUsd: v })} /></span></label>
         </div>
@@ -84,12 +88,17 @@ function BangThue({ st, up, khoa = false, phang = false, tieuDe }) {
                 ) : (
                   <>
                     <td className={`${TD} min-w-[170px]`}><Chu v={p.ten} set={(v) => setSp(i, { ten: v })} ph={`Sản phẩm ${i + 1}`} /></td>
-                    <td className={`${TD} w-24`}><O v={p.sl} set={(v) => setSp(i, { sl: v })} /></td>
-                    <td className={`${TD} w-28`}><O v={p.dg} set={(v) => setSp(i, { dg: v })} tp /></td>
+                    <td className={`${TD} w-24`}><O v={p.sl} set={(v) => setSpTinhLai(i, { sl: v })} /></td>
+                    <td className={`${TD} w-28`}><O v={p.dg} set={(v) => setSpTinhLai(i, { dg: v })} tp /></td>
                   </>
                 )}
                 <td className={`${TD} text-right`}>{vnd(d.tri)}</td>
-                <td className={`${TD} text-right`}>{vnd(d.W)}</td>
+                {suaTienHang && !khoa ? (
+                  <td className={`${TD} w-32`} title={d.tay ? 'Đã sửa tay. Sửa số lượng, đơn giá hoặc tỷ giá tệ sẽ tính lại tự động.' : 'Tự tính = số lượng × đơn giá × tỷ giá tệ. Có thể sửa tay.'}>
+                    <O v={d.tay ? p.tienHangTay : (d.W ? String(d.W) : '')} ph="0" set={(v) => setSp(i, { tienHangTay: v })} />
+                    {d.tay && <span className="mt-0.5 block text-right text-[10px] text-coral-600">sửa tay</span>}
+                  </td>
+                ) : <td className={`${TD} text-right`}>{vnd(d.W)}</td>}
                 <td className={`${TD} w-28`}><O v={p.dgUsd} set={(v) => setSp(i, { dgUsd: v })} tp /></td>
                 <td className={`${TD} text-right`}>{vnd(d.usd)}</td>
                 <td className={`${TD} text-right`}>{vnd(d.WU)}</td>
@@ -497,7 +506,7 @@ export function BaoGiaEditor({ khachCo = null, baoGiaMo = null, currentProfile, 
 
         <ThongTinChung st={st} up={up} />
         {tab === 'order' && <OrderFlow st={st} up={up} />}
-        {tab !== 'order' && <BangThue st={st} up={up} />}
+        {tab !== 'order' && <BangThue st={st} up={up} suaTienHang={tab === 'mua_ban' || tab === 'uy_thac'} />}
         {tab !== 'order' && <BangXNK st={st} up={up} loai={tab} />}
         {duoi}
       </div>
