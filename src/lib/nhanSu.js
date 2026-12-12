@@ -7,10 +7,21 @@ import { supabase } from '../supabaseClient'
 const NHO_TRONG = 60 * 1000
 let boNho = null   // { luc, promise }
 
+// Gắn thêm phong_quan_ly (mảng tên phòng) cho từng leader, đọc từ bảng leader_phong_ban (migration 52).
+// Chưa chạy migration 52 thì bỏ qua — leader quản lý đúng phòng ghi trên hồ sơ như trước.
+export async function ganPhongQuanLy(ds) {
+  if (!ds?.length) return ds
+  const { data, error } = await supabase.from('leader_phong_ban').select('leader_id, phong_ban')
+  if (error) return ds
+  const theo = new Map()
+  for (const r of data || []) { if (!theo.has(r.leader_id)) theo.set(r.leader_id, []); theo.get(r.leader_id).push(r.phong_ban) }
+  return ds.map((p) => (theo.has(p.id) ? { ...p, phong_quan_ly: theo.get(p.id).sort((a, b) => a.localeCompare(b, 'vi')) } : p))
+}
+
 export function layNhanSu() {
   if (!boNho || Date.now() - boNho.luc > NHO_TRONG) {
     const promise = supabase.from('profiles').select('*').order('full_name')
-      .then((r) => { if (r.error) boNho = null; return r })
+      .then(async (r) => { if (r.error) { boNho = null; return r } return { ...r, data: await ganPhongQuanLy(r.data) } })
     boNho = { luc: Date.now(), promise }
   }
   // Trả bản sao mảng để chỗ nào sắp xếp / lọc tại chỗ cũng không ảnh hưởng chỗ khác

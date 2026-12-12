@@ -17,7 +17,7 @@ không tự ý refactor lớn. Mọi chữ hiện cho người dùng viết bằ
 |---|---|---|
 | Chuẩn hoá số điện thoại | `chuanSo` trong `src/lib/sdt.js` | tự viết `replace(/\D/g…)` / xử lý đầu 84 |
 | Kiểm tra vai trò | `laAdmin`, `laLeader`, `laSale`, `laQuanLy` trong `src/lib/quyen.js` | viết `role === 'admin'` |
-| Ai xem được dữ liệu của ai | `nhanSuXemDuoc`, `locNhanSu` trong `src/lib/quyen.js` | tự lọc theo phòng ban |
+| Ai xem được dữ liệu của ai | `nhanSuXemDuoc`, `locNhanSu`, `phongCuaNguoi` trong `src/lib/quyen.js` (leader quản lý nhiều phòng: `phong_quan_ly` từ bảng `leader_phong_ban`, gắn bởi `ganPhongQuanLy`) | tự lọc theo phòng ban, so `p.phong_ban === me.phong_ban` |
 | Ngày "hôm nay", định dạng ngày, cộng ngày/tháng | `src/lib/ngay.js` (`homNayLocal`, `ngayLocal`, `gioNgay`, `dinhDangNgay`, `congNgay`, `congThang`, `soNgayGiua`) | `new Date().toISOString().slice(0, 10)` — đó là giờ UTC, trước 7h sáng ra ngày hôm qua |
 | Hiện lỗi cho người dùng | `loiDeHieu(error)` trong `src/lib/loi.js` | hiện thẳng `error.message` (tiếng Anh của database) |
 | Danh sách nhân sự | `layNhanSu()` trong `src/lib/nhanSu.js` (nhớ tạm 1 phút) | `supabase.from('profiles').select(...)` ở từng trang |
@@ -32,7 +32,7 @@ không tự ý refactor lớn. Mọi chữ hiện cho người dùng viết bằ
 
 ## Database (Supabase)
 - Không có Supabase CLI. Migration là file `supabase/migration_NN_ten.sql`, người dùng **chạy tay** trong SQL Editor.
-- Đổi database = tạo file migration **số tiếp theo** (hiện mới nhất là 50), viết sao cho **chạy lại nhiều lần vẫn an toàn**
+- Đổi database = tạo file migration **số tiếp theo** (hiện mới nhất là 53), viết sao cho **chạy lại nhiều lần vẫn an toàn**
   (`create … if not exists`, `drop policy if exists` rồi `create policy`, `create or replace function`).
   Đưa file cho người dùng chạy và nói rõ cần chạy — code mới không tự có bảng/cột mới.
 - `supabase/schema.sql` và các migration trong repo **không đủ** để dựng lại database: thiếu 19, 20, 26, 27, 36 (bảng
@@ -42,7 +42,8 @@ không tự ý refactor lớn. Mọi chữ hiện cho người dùng viết bằ
 ## Edge Functions (`supabase/functions/`)
 Deploy bằng cách dán code vào Supabase Dashboard → Edge Functions.
 - `callio` — lịch sử cuộc gọi + ghi âm từ Callio. Secret `CALLIO_TOKEN`. Không lưu cuộc gọi vào DB (bảng `cuoc_goi` bỏ không dùng).
-- `quan-ly-tai-khoan/` — tạo/sửa/khoá/xoá tài khoản nhân sự. **Tên deploy trên Supabase là `quan-ly-tai-khoa`** (thiếu "n")
+- `quan-ly-tai-khoan/` — tạo/sửa/khoá/xoá tài khoản nhân sự. "Xoá" = chuyển hết khách cho người nhận được chọn rồi khoá
+  (hàm DB `chuyen_khach_va_khoa`, migration 52), không xoá hẳn. **Tên deploy trên Supabase là `quan-ly-tai-khoa`** (thiếu "n")
   và `TeamPage.jsx` gọi đúng tên đó. Đừng sửa cho khớp tên thư mục.
 - Token / service key chỉ nằm trong secret của Supabase, không bao giờ đưa xuống trình duyệt hay vào repo.
 

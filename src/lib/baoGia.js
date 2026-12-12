@@ -13,7 +13,8 @@ export const HINH_THUC_UT = {
   cts: { ten: 'Khách đứng & CTS đứng tờ khai', phiTach: '3000000' },
   nsx: { ten: 'Khách và nhà sản xuất đứng tờ khai', phiTach: '5000000' },
 }
-export const SP_THUE = () => ({ ten: '', sl: '', dg: '', dgUsd: '', nk: '', gtgt: '8', cbpg: '', ttdb: '', bvmt: '' })
+// tienHangTay: Tiền hàng (VND) sale sửa tay — trống = tự tính SL × đơn giá tệ × tỷ giá tệ
+export const SP_THUE = () => ({ ten: '', sl: '', dg: '', dgUsd: '', nk: '', gtgt: '8', cbpg: '', ttdb: '', bvmt: '', tienHangTay: '' })
 
 const XNK_CHUNG = () => ({
   khach: '', ma: '', tuyen: 'BT-HN',
@@ -34,7 +35,8 @@ export function tinhThue(st) {
   const ty = so(st.tyGiaTe), tyUsd = so(st.tyGiaUsd)
   const dong = (st.sp || []).map((p) => {
     const tri = so(p.sl) * so(p.dg)                     // giá trị (tệ)
-    const W = lam(tri * ty)                             // tiền hàng theo tệ (VND)
+    const tay = p.tienHangTay !== undefined && p.tienHangTay !== null && p.tienHangTay !== ''
+    const W = tay ? lam(so(p.tienHangTay)) : lam(tri * ty)   // tiền hàng (VND): số sale sửa tay, không có thì tính theo tệ
     const usd = so(p.sl) * so(p.dgUsd)                  // giá trị khai (USD)
     const WU = lam(usd * tyUsd)                         // giá trị khai (VND)
     const T = so(p.dgUsd) > 0 ? WU : W                  // giá trị tính thuế: ưu tiên giá khai USD, không có thì dùng tệ
@@ -43,7 +45,7 @@ export function tinhThue(st) {
     const ttdb = lam((T + nk) * so(p.ttdb) / 100)
     const bvmt = lam(so(p.bvmt))
     const gtgt = lam((T + nk + cbpg + ttdb + bvmt) * so(p.gtgt) / 100)
-    return { tri, W, usd, WU, T, nk, cbpg, ttdb, bvmt, gtgt, tong: nk + cbpg + ttdb + bvmt + gtgt }
+    return { tri, W, tay, usd, WU, T, nk, cbpg, ttdb, bvmt, gtgt, tong: nk + cbpg + ttdb + bvmt + gtgt }
   })
   const t = { nk: 0, vat: 0, khac: 0, tong: 0 }
   dong.forEach((d) => { t.nk += d.nk; t.vat += d.gtgt; t.khac += d.cbpg + d.ttdb + d.bvmt; t.tong += d.tong })
@@ -120,7 +122,7 @@ export function khungXNK(st, kq, loai, order = false) {
   dong({ stt: '', nd: `Cước vận chuyển ${tuyen} theo M3`, dvt: 'M3', sl: { k: 'm3', tp: 1 }, dg: dongTien('dgM3'), t: { kg: null, m3: kq.m3.cuoc }, dam: 1 })
   nhom('II', 'Các khoản chi phí', null, null)
   if (!mb) dong({ stt: '1', nd: 'Phí tách tờ khai', dvt: 'TK', sl: 1, dg: dongTien('phiTach'), t: chung(kq.phiTach) })
-  if (coPhiMua) dong({ stt: muaBan ? '1' : '2', nd: muaBan ? 'Phí mua hàng (% × giá trị khai)' : 'Phí mua hàng uỷ thác (% × giá trị khai)', pct: { k: 'phiMuaPct' }, dvt: 'Lô', sl: 1, dg: { fix: kq.nenHoan, money: 1 }, t: chung(kq.phiMua) })
+  if (coPhiMua) dong({ stt: muaBan ? '1' : '2', nd: muaBan ? 'Phí ủy thác (% × giá trị khai)' : 'Phí mua hàng uỷ thác (% × giá trị khai)', pct: { k: 'phiMuaPct' }, dvt: 'Lô', sl: 1, dg: { fix: kq.nenHoan, money: 1 }, t: chung(kq.phiMua) })
   if (!thueTuNop) {
     nhom(n(2), thueTuNop ? 'Các khoản tiền thuế (khách tự nộp, không tính vào tổng thanh toán)' : 'Các khoản tiền thuế', kq.thue.tong, kq.thue.tong)
     dong({ stt: n(2) + '.1', nd: 'Thuế nhập khẩu', dvt: 'Lô', sl: 1, dg: kq.thue.nk, t: chung(kq.thue.nk), sub: 1 })

@@ -1,4 +1,6 @@
 // Edge Function: admin tạo / sửa / xoá / đặt lại mật khẩu nhân sự; leader tạo, sửa, xoá và đặt lại mật khẩu cho sale trong team mình.
+// Team của leader = các phòng trong bảng leader_phong_ban (migration 52) + phòng ghi trên hồ sơ.
+// "Xoá" = chuyển toàn bộ khách cho người nhận được chọn rồi KHOÁ tài khoản (SRS CRM-13), không xoá hẳn.
 // LƯU Ý TÊN: trên Supabase hàm này được deploy với tên `quan-ly-tai-khoa` (thiếu chữ "n" ở cuối) và TeamPage.jsx
 // gọi đúng tên đó. Thư mục ở đây vẫn tên quan-ly-tai-khoan. Đừng "sửa chính tả" một bên — trang Nhân sự sẽ hỏng.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
@@ -26,16 +28,26 @@ Deno.serve(async (req) => {
     if ((!laAdmin && !laLeader) || me?.active === false) return reply({ error: 'Chỉ quản trị viên hoặc leader mới được thực hiện.' }, 403)
 
     const body = await req.json()
-    if (laLeader && !me?.phong_ban) return reply({ error: 'Hồ sơ của bạn chưa có phòng ban. Hãy nhờ quản trị viên cập nhật trước.' }, 400)
+
+    // Các phòng một leader quản lý (chưa chạy migration 52 thì chỉ có phòng trên hồ sơ)
+    const phongQuanLy = async (id: string, phongHoSo: string | null) => {
+      const ds = new Set<string>(phongHoSo ? [phongHoSo] : [])
+      const { data, error } = await admin.from('leader_phong_ban').select('phong_ban').eq('leader_id', id)
+      if (!error) for (const r of data || []) ds.add(r.phong_ban)
+      return [...ds]
+    }
+    const phongCuaToi = laLeader ? await phongQuanLy(caller.user.id, me?.phong_ban ?? null) : []
+    if (laLeader && phongCuaToi.length === 0) return reply({ error: 'Hồ sơ của bạn chưa có phòng ban. Hãy nhờ quản trị viên cập nhật trước.' }, 400)
+    const trongTeam = (phong: string | null) => !!phong && phongCuaToi.includes(phong)
 
     // 2. Tạo tài khoản
     if (body.action === 'create') {
       const p = body.profile || {}
       if (!p.email || !p.password || !p.full_name) return reply({ error: 'Thiếu họ tên, email hoặc mật khẩu.' }, 400)
       if (String(p.password).length < 6) return reply({ error: 'Mật khẩu cần ít nhất 6 ký tự.' }, 400)
-      // Leader chỉ tạo được sale, thuộc đúng phòng ban của mình
+      // Leader chỉ tạo được sale, thuộc một trong các phòng mình quản lý
       const vaiTro = laLeader ? 'sale' : (['admin', 'leader', 'sale'].includes(p.role) ? p.role : 'sale')
-      const phongBan = laLeader ? me!.phong_ban : String(p.phong_ban || '').trim()
+      const phongBan = laLeader ? (trongTeam(p.phong_ban) ? p.phong_ban : phongCuaToi[0]) : String(p.phong_ban || '').trim()
       if (vaiTro !== 'admin' && !phongBan) return reply({ error: 'Cần chọn phòng ban cho Sale và Leader.' }, 400)
       if (vaiTro !== 'admin') {
         const { data: pb } = await admin.from('phong_ban').select('id').eq('ten', phongBan).maybeSingle()
@@ -58,6 +70,12 @@ Deno.serve(async (req) => {
         ngay_sinh: p.ngay_sinh || null, ngay_vao_cty: p.ngay_vao_cty || null, link_fb: p.link_fb || null,
       })
       if (pe) return reply({ error: 'Đã tạo tài khoản nhưng lưu hồ sơ lỗi: ' + pe.message }, 500)
+      // Leader: các phòng quản lý (phòng trên hồ sơ luôn nằm trong danh sách)
+      if (vaiTro === 'leader') {
+        const ds = [...new Set([phongBan, ...(Array.isArray(p.phong_quan_ly) ? p.phong_quan_ly : [])].filter(Boolean))]
+        const { error: le } = await admin.from('leader_phong_ban').upsert(ds.map((x) => ({ leader_id: id, phong_ban: x })))
+        if (le) return reply({ error: 'Đã tạo tài khoản nhưng lưu phòng quản lý lỗi (đã chạy migration 52 chưa?): ' + le.message }, 500)
+      }
       return reply({ ok: true, id })
     }
 
@@ -67,7 +85,7 @@ Deno.serve(async (req) => {
       if (!id) return reply({ error: 'Thiếu tài khoản cần sửa.' }, 400)
       const { data: target } = await admin.from('profiles').select('role, phong_ban').eq('id', id).single()
       if (!target) return reply({ error: 'Không tìm thấy tài khoản.' }, 404)
-      if (laLeader && (target.role !== 'sale' || target.phong_ban !== me!.phong_ban)) {
+      if (laLeader && (target.role !== 'sale' || !trongTeam(target.phong_ban))) {
         return reply({ error: 'Bạn chỉ sửa được tài khoản sale trong team của mình.' }, 403)
       }
       const cho = ['full_name', 'ma_sale', 'sdt', 'sdt_lam_viec', 'ngay_sinh', 'ngay_vao_cty', 'link_fb', 'active']
@@ -80,24 +98,31 @@ Deno.serve(async (req) => {
       return reply({ ok: true })
     }
 
-    // 4. Xoá tài khoản
+    // 4. Xoá tài khoản = chuyển toàn bộ khách cho người nhận rồi khoá tài khoản (SRS CRM-13)
+    //    Người nhận: xoá sale → leader quản lý phòng của sale đó hoặc quản trị; xoá leader / quản trị → quản trị.
     if (body.action === 'delete') {
       const id = body.id
+      const nhanId = body.nhan_id
       if (!id) return reply({ error: 'Thiếu tài khoản cần xoá.' }, 400)
+      if (!nhanId) return reply({ error: 'Cần chọn người nhận lại khách của nhân sự này.' }, 400)
       if (id === caller.user.id) return reply({ error: 'Bạn không thể tự xoá tài khoản của chính mình.' }, 400)
       const { data: target } = await admin.from('profiles').select('role, phong_ban').eq('id', id).single()
       if (!target) return reply({ error: 'Không tìm thấy tài khoản.' }, 404)
-      // Leader chỉ xoá được sale thuộc phòng ban của mình
-      if (laLeader && (target.role !== 'sale' || target.phong_ban !== me!.phong_ban)) return reply({ error: 'Bạn chỉ xoá được tài khoản sale trong team của mình.' }, 403)
-      if (target?.role === 'admin') {
-        const { count } = await admin.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'admin')
+      // Leader chỉ xoá được sale thuộc các phòng mình quản lý
+      if (laLeader && (target.role !== 'sale' || !trongTeam(target.phong_ban))) return reply({ error: 'Bạn chỉ xoá được tài khoản sale trong team của mình.' }, 403)
+      if (target.role === 'admin') {
+        const { count } = await admin.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'admin').or('active.is.null,active.eq.true')
         if ((count ?? 0) <= 1) return reply({ error: 'Không thể xoá quản trị viên cuối cùng.' }, 400)
       }
-      const { error } = await admin.auth.admin.deleteUser(id)
-      if (error) {
-        return reply({ error: 'Tài khoản này đã có dữ liệu gắn với nó (khách hàng, đơn dịch vụ, lịch sử...) nên không xoá hẳn được. Hãy dùng nút Khoá — người đó sẽ không đăng nhập được nữa nhưng dữ liệu vẫn được giữ nguyên.' }, 400)
-      }
-      return reply({ ok: true })
+      const { data: nhan } = await admin.from('profiles').select('role, phong_ban, active').eq('id', nhanId).single()
+      if (!nhan || nhan.active === false || nhanId === id) return reply({ error: 'Người nhận khách không hợp lệ hoặc đã bị khoá.' }, 400)
+      const hopLe = nhan.role === 'admin' || (target.role === 'sale' && nhan.role === 'leader' &&
+        !!target.phong_ban && (await phongQuanLy(nhanId, nhan.phong_ban)).includes(target.phong_ban))
+      if (!hopLe) return reply({ error: target.role === 'sale' ? 'Người nhận phải là leader của phòng này hoặc quản trị viên.' : 'Người nhận phải là quản trị viên.' }, 400)
+      // Chuyển khách + khoá trong 1 giao dịch (hàm database, migration 52)
+      const { data: soKhach, error } = await admin.rpc('chuyen_khach_va_khoa', { p_nguoi: id, p_nhan: nhanId })
+      if (error) return reply({ error: 'Không chuyển được khách: ' + error.message.replace(/^[A-Z_]+:\s*/, '') }, 400)
+      return reply({ ok: true, so_khach: soKhach ?? 0 })
     }
 
     // 5. Đặt lại mật khẩu (leader: chỉ sale cùng phòng ban)
@@ -108,7 +133,7 @@ Deno.serve(async (req) => {
       if (mk.length < 6) return reply({ error: 'Mật khẩu cần ít nhất 6 ký tự.' }, 400)
       const { data: target } = await admin.from('profiles').select('role, phong_ban').eq('id', id).single()
       if (!target) return reply({ error: 'Không tìm thấy tài khoản.' }, 404)
-      if (laLeader && (target.role !== 'sale' || target.phong_ban !== me!.phong_ban)) {
+      if (laLeader && (target.role !== 'sale' || !trongTeam(target.phong_ban))) {
         return reply({ error: 'Bạn chỉ đặt lại mật khẩu được cho sale trong team của mình.' }, 403)
       }
       const { error } = await admin.auth.admin.updateUserById(id, { password: mk })

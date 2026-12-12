@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { X } from 'lucide-react'
 import { loiDeHieu } from '../lib/loi'
+import { TINH_THANH, tinhKemMien } from '../lib/constants'
 
 export function Button({ variant = 'primary', className = '', children, ...props }) {
   const base = 'inline-flex items-center justify-center gap-2 rounded-xl text-sm font-medium px-4 py-2.5 transition disabled:opacity-50 disabled:cursor-not-allowed'
@@ -46,12 +47,25 @@ export function Select({ label, className = '', children, ...props }) {
     <label className="flex flex-col gap-1.5 text-sm">
       {label && <span className="font-medium text-navy-900">{label}</span>}
       <select
-        className={`rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-coral-500 focus:ring-2 focus:ring-coral-500/15 bg-white ${className}`}
+        className={`rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-coral-500 focus:ring-2 focus:ring-coral-500/15 bg-white disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-ink-500 ${className}`}
         {...props}
       >
         {children}
       </select>
     </label>
+  )
+}
+
+// Ô chọn tỉnh / thành khách ở: danh sách chỉ có tên tỉnh, ô đã chọn hiện kèm miền ("Hải Phòng - Miền Bắc").
+// Tỉnh cũ không nằm trong 34 tỉnh (dữ liệu trước sáp nhập) vẫn giữ nguyên, không bị xoá khi lưu.
+export function ChonTinh({ label, value, onChange, className = '' }) {
+  const coTrongDs = !value || TINH_THANH.includes(value)
+  return (
+    <Select label={label} value={value} onChange={(e) => onChange(e.target.value)} className={className}>
+      <option value="">-- Chọn tỉnh / thành --</option>
+      {!coTrongDs && <option value={value}>{value} (tên cũ)</option>}
+      {TINH_THANH.map((t) => <option key={t} value={t}>{t === value ? tinhKemMien(t) : t}</option>)}
+    </Select>
   )
 }
 
@@ -78,11 +92,24 @@ export function Badge({ className = '', children }) {
 
 // Phân trang dùng chung cho các bảng (Khách hàng, Đơn hàng, Hợp đồng...).
 // tong = tổng số dòng, moiTrang = số dòng/trang (mặc định 20), trang = trang hiện tại (bắt đầu từ 1).
-export function Phantrang({ trang, setTrang, tong, moiTrang = 20 }) {
+// Muốn cho người dùng chọn số dòng/trang: truyền thêm cacMoiTrang (vd. [20, 50, 100]) và setMoiTrang.
+export function Phantrang({ trang, setTrang, tong, moiTrang = 20, cacMoiTrang, setMoiTrang }) {
   const soTrang = Math.max(1, Math.ceil(tong / moiTrang))
   const [oNhap, setONhap] = useState('')
 
-  if (soTrang <= 1) return null
+  // Ô chọn số dòng chỉ cần khi danh sách dài hơn lựa chọn nhỏ nhất (vẫn hiện khi đang chọn 100 mà chỉ còn 1 trang)
+  const chonSoDong = cacMoiTrang && setMoiTrang && tong > Math.min(...cacMoiTrang) ? (
+    <label className="ml-2 flex items-center gap-1.5 text-ink-400">
+      Hiện
+      <select value={moiTrang} onChange={(e) => { setMoiTrang(Number(e.target.value)); setTrang(1) }}
+        className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-navy-900 outline-none focus:border-blue-500">
+        {cacMoiTrang.map((n) => <option key={n} value={n}>{n}</option>)}
+      </select>
+      dòng / trang
+    </label>
+  ) : null
+
+  if (soTrang <= 1) return chonSoDong ? <div className="flex justify-center py-4 text-sm">{chonSoDong}</div> : null
 
   // Danh sách số trang hiện ra: luôn có trang đầu/cuối, quanh trang hiện tại, còn lại là "..."
   const items = []
@@ -123,6 +150,7 @@ export function Phantrang({ trang, setTrang, tong, moiTrang = 20 }) {
       <button onClick={toiTrang} className="h-8 rounded-lg bg-blue-600 px-3 font-medium text-white hover:bg-blue-700">
         Đi
       </button>
+      {chonSoDong}
     </div>
   )
 }

@@ -21,7 +21,7 @@ export function tinhNhacViec({ khach = [], hopDong = [], don = [], items = [], b
 }
 
 // ---- Nhận diện trạng thái theo tên (tên do chị tự đặt nên so khớp không dấu) ----
-const boDau = (t = '') => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().trim()
+export const boDau = (t = '') => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().trim()
 const timMa = (statuses, tenRe, maMacDinh) => {
   const theoTen = statuses.filter((s) => tenRe.test(boDau(s.ten))).map((s) => s.ma)
   if (theoTen.length) return theoTen
@@ -58,12 +58,30 @@ export function tinhCanGoiLai({ khach = [], logs = [], statuses = [], isAdmin = 
     .sort((a, b) => b.soNgay - a.soNgay)
 }
 
-// Khách đến hạn follow-up hôm nay (ngày chăm sóc tiếp theo = hôm nay), bỏ khách đã chốt
-export function tinhFollowUpHomNay({ khach = [], maDaChot = [], isAdmin = false, userId = null, uids = null, homNay = homNayLocal() }) {
-  return khach.filter((c) =>
+// Thứ tự trạng thái trong bảng Follow-up (SRS CRM-10.3): hẹn đi đơn → đã gửi báo giá → đã kết bạn zalo
+// → tiềm năng chưa kết bạn zalo → các trạng thái còn lại. Nhận diện theo tên trạng thái (không dấu).
+const THU_TU_FOLLOW_UP = [/hen di don/, /bao gia/, /da ket ban zalo/, /chua ket ban zalo/]
+export function hangFollowUp(statuses = []) {
+  const hang = new Map()
+  for (const s of statuses) {
+    const i = THU_TU_FOLLOW_UP.findIndex((re) => re.test(boDau(s.ten)))
+    if (i >= 0) hang.set(s.ma, i)
+  }
+  return (ma) => hang.get(ma) ?? THU_TU_FOLLOW_UP.length
+}
+
+// Khách đến hạn follow-up hôm nay (ngày chăm sóc tiếp theo = hôm nay), bỏ khách đã chốt.
+// Truyền statuses thì xếp theo thứ tự trạng thái ở trên; cùng nhóm giữ nguyên thứ tự cũ.
+export function tinhFollowUpHomNay({ khach = [], maDaChot = [], statuses = null, isAdmin = false, userId = null, uids = null, homNay = homNayLocal() }) {
+  const ds = khach.filter((c) =>
     c.ngay_cham_soc_tiep_theo === homNay &&
     !maDaChot.includes(c.trang_thai_cham_soc) &&
     (isAdmin || (uids ? uids.has(c.sale_id) : c.sale_id === userId)))
+  if (!statuses) return ds
+  const hang = hangFollowUp(statuses)
+  return ds.map((c, i) => ({ c, i, h: hang(c.trang_thai_cham_soc) }))
+    .sort((a, b) => a.h - b.h || a.i - b.i)
+    .map((x) => x.c)
 }
 
 // Tải dữ liệu nhắc việc dùng chung cho trang Checklist và huy hiệu số việc ở menu:

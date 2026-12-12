@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from './supabaseClient'
+import { ganPhongQuanLy } from './lib/nhanSu'
 import { StatusProvider } from './lib/StatusProvider'
 import Login from './components/Login'
 import ResetPassword from './components/ResetPassword'
@@ -87,7 +88,9 @@ export default function App() {
     if (!uid) return
     let boQua = false
     supabase.from('profiles').select('*').eq('id', uid).single()
-      .then(({ data, error }) => {
+      .then(async ({ data: hoSo, error }) => {
+        // Leader: gắn thêm danh sách phòng quản lý (bảng leader_phong_ban)
+        const data = hoSo?.role === 'leader' ? (await ganPhongQuanLy([hoSo]))[0] : hoSo
         if (boQua) return
         if (data) { setProfileDaTai(data); setLoiHoSo(null) }
         else setLoiHoSo({ uid, error })   // lỗi: giữ hồ sơ đang có (nếu có), không làm trắng trang

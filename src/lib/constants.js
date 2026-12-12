@@ -18,6 +18,28 @@ export const TINH_THANH = [
   'Tây Ninh', 'Thái Nguyên', 'Thanh Hoá', 'Tuyên Quang', 'Vĩnh Long',
 ]
 
+// Vùng miền của 34 tỉnh / thành (theo SRS CRM-01). Miền không lưu vào database: luôn suy ra từ tỉnh đã chọn.
+const MIEN = {
+  'Miền Bắc': ['Hà Nội', 'Hải Phòng', 'Quảng Ninh', 'Cao Bằng', 'Lạng Sơn', 'Lai Châu', 'Điện Biên', 'Sơn La',
+    'Tuyên Quang', 'Lào Cai', 'Thái Nguyên', 'Phú Thọ', 'Bắc Ninh', 'Hưng Yên', 'Ninh Bình'],
+  'Miền Trung': ['Thanh Hoá', 'Nghệ An', 'Hà Tĩnh', 'Huế', 'Quảng Trị', 'Đà Nẵng', 'Quảng Ngãi', 'Gia Lai',
+    'Đắk Lắk', 'Khánh Hoà', 'Lâm Đồng'],
+  'Miền Nam': ['TP Hồ Chí Minh', 'Đồng Nai', 'Tây Ninh', 'Cần Thơ', 'Vĩnh Long', 'Đồng Tháp', 'An Giang', 'Cà Mau'],
+}
+export const DS_MIEN = Object.keys(MIEN)
+
+// So tên tỉnh không phân biệt dấu, hoa/thường, "TP." / "Thành phố" / "Tỉnh" ở đầu (vd. "TP. Hồ Chí Minh", "Khánh Hòa")
+const khoaTinh = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase()
+  .replace(/[.,]/g, ' ').replace(/^\s*(thanh pho|tp|tinh)\s+/, '').replace(/\s+/g, ' ').trim()
+const MIEN_THEO_KHOA = new Map(Object.entries(MIEN).flatMap(([mien, ds]) => ds.map((t) => [khoaTinh(t), mien])))
+
+// Miền của một tỉnh; tỉnh không có trong 34 tỉnh (vd. tên tỉnh cũ trước sáp nhập) → '' (không tự đoán)
+export const mienCua = (tinh) => MIEN_THEO_KHOA.get(khoaTinh(tinh)) || ''
+// "Hải Phòng - Miền Bắc"; không xác định được miền thì chỉ hiện tên tỉnh
+export const tinhKemMien = (tinh) => (tinh ? (mienCua(tinh) ? `${tinh} - ${mienCua(tinh)}` : tinh) : '')
+// Tên tỉnh gõ tay / trong file Excel → đúng tên trong danh mục 34 tỉnh ("TP. Hồ Chí Minh" → "TP Hồ Chí Minh"); không khớp → null
+export const timTinh = (t) => (t ? TINH_THANH.find((x) => khoaTinh(x) === khoaTinh(t)) || null : null)
+
 export const LOAI_KHACH_OPTIONS = [
   { value: 'moi', label: 'Khách mới' },
   { value: 'cu', label: 'Khách cũ' },
@@ -28,6 +50,14 @@ export const NGUON_KHACH_OPTIONS = [
   { value: 'tu_tim', label: 'Tự tìm kiếm' },
   { value: 'marketing', label: 'Marketing' },
   { value: 'khac', label: 'Khác' },
+]
+
+// Nguồn khách hàng theo kênh (SRS CRM-02) — cột kenh_nguon, khác "Nguồn khách" cũ (nguon_khach) ở trên. Đúng 4 lựa chọn.
+export const KENH_NGUON_OPTIONS = [
+  { value: 'facebook', label: 'Facebook' },
+  { value: 'shopee', label: 'Shopee' },
+  { value: 'tiktok', label: 'Tiktok' },
+  { value: 'website', label: 'Website' },
 ]
 
 export const LOAI_TUONG_TAC_OPTIONS = [

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { UserPlus, Lock, Unlock, Pencil, Link2, Trash2, Building2, X, KeyRound, Search } from 'lucide-react'
 import { supabase } from '../supabaseClient'
-import { quenNhanSu } from '../lib/nhanSu'
+import { quenNhanSu, ganPhongQuanLy } from '../lib/nhanSu'
 import { Button, Input, Select, Badge, Modal } from './ui'
-import { laAdmin, laLeader, laQuanLy, laSale, tenVaiTro } from '../lib/quyen'
+import { laAdmin, laLeader, laQuanLy, laSale, tenVaiTro, nhanSuXemDuoc, phongCuaNguoi } from '../lib/quyen'
 import { loiDeHieu } from '../lib/loi'
 
 const EMPTY = {
@@ -20,8 +20,10 @@ export default function TeamPage({ currentProfile }) {
   const [showCreate, setShowCreate] = useState(false)
   const [editing, setEditing] = useState(null)
   const [message, setMessage] = useState('')
+  const [thongBao, setThongBao] = useState('')   // báo thành công (xanh)
   const [tim, setTim] = useState('')   // tìm theo tên, email, mã sale
   const [datMK, setDatMK] = useState(null)   // nhân sự đang đặt lại mật khẩu
+  const [xoa, setXoa] = useState(null)       // nhân sự đang xoá (chọn người nhận khách)
 
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- chỉ tải 1 lần khi mở trang
   useEffect(() => { load() }, [])
@@ -34,9 +36,11 @@ export default function TeamPage({ currentProfile }) {
       supabase.from('phong_ban').select('ten').order('ten'),
     ])
     setDsPB((pb || []).map((x) => x.ten))
-    const ds = data || []
+    const ds = await ganPhongQuanLy(data || [])
     setAll(ds)
-    setProfiles(laLeader(currentProfile) ? ds.filter((p) => p.phong_ban && p.phong_ban === currentProfile.phong_ban) : ds)
+    // Leader: nhân sự thuộc các phòng mình quản lý
+    const xem = nhanSuXemDuoc(currentProfile, ds)
+    setProfiles(xem ? ds.filter((p) => xem.has(p.id)) : ds)
     setLoading(false)
   }
 
@@ -73,17 +77,13 @@ export default function TeamPage({ currentProfile }) {
       )
       if (!ok) return
     }
-    updateProfile(p.id, { role: newRole })
-  }
-
-  async function deleteAccount(p) {
-    const ok = window.confirm(
-      `Xoá hẳn tài khoản "${p.full_name || p.email}"?\n\nNgười này sẽ không đăng nhập được nữa và không thể khôi phục.\nNếu chỉ muốn tạm ngưng thì nên dùng nút Khoá.`
-    )
-    if (!ok) return
-    const { data, error } = await supabase.functions.invoke('quan-ly-tai-khoa', { body: { action: 'delete', id: p.id } })
-    const msg = data?.error || error?.message
-    if (msg) { setMessage(msg); return }
+    const { error } = await supabase.from('profiles').update({ role: newRole }).eq('id', p.id)
+    if (error) { setMessage('Lỗi: ' + loiDeHieu(error)); return }
+    // Thành leader: phòng đang ghi trên hồ sơ là phòng quản lý đầu tiên · thôi làm leader: bỏ danh sách phòng quản lý
+    if (newRole === 'leader' || laLeader(p)) {
+      const loi = await luuPhongQuanLy(p.id, newRole === 'leader' ? [p.phong_ban] : [])
+      if (loi) { setMessage(loi); load(); return }
+    }
     setMessage('')
     load()
   }
@@ -106,7 +106,7 @@ export default function TeamPage({ currentProfile }) {
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-8 py-5">
         <div>
           <h1 className="font-display text-xl font-bold text-navy-900">Nhân sự</h1>
-          <p className="text-sm text-ink-600">{laLeader(currentProfile) ? `Tạo tài khoản sale và quản lý hồ sơ team ${currentProfile.phong_ban || ''}` : 'Tạo tài khoản, quản lý hồ sơ và phân quyền cho team'}</p>
+          <p className="text-sm text-ink-600">{laLeader(currentProfile) ? `Tạo tài khoản sale và quản lý hồ sơ team ${phongCuaNguoi(currentProfile).join(', ')}` : 'Tạo tài khoản, quản lý hồ sơ và phân quyền cho team'}</p>
         </div>
         <div className="flex gap-2">
           {laAdmin(currentProfile) && (
@@ -121,6 +121,7 @@ export default function TeamPage({ currentProfile }) {
       </header>
 
       {message && <p className="mx-8 mt-4 rounded-lg bg-rose-50 px-4 py-2 text-sm text-rose-600">{message}</p>}
+      {thongBao && <p className="mx-8 mt-4 rounded-lg bg-emerald-50 px-4 py-2 text-sm text-emerald-700">{thongBao}</p>}
 
       <div className="mx-8 mt-6 flex items-center gap-3">
         <div className="relative w-full max-w-sm">
@@ -161,7 +162,11 @@ export default function TeamPage({ currentProfile }) {
                     </p>
                     <p className="text-xs text-ink-400">{p.email || '—'}</p>
                   </td>
-                  <td className="border border-slate-200 px-5 py-3 text-ink-600">{p.phong_ban || <span className="text-amber-600">Chưa có</span>}</td>
+                  <td className="border border-slate-200 px-5 py-3 text-ink-600">
+                    {laLeader(p) && phongCuaNguoi(p).length
+                      ? <><span className="text-xs text-ink-400">Quản lý: </span>{phongCuaNguoi(p).join(', ')}</>
+                      : p.phong_ban || <span className="text-amber-600">Chưa có</span>}
+                  </td>
                   <td className="border border-slate-200 px-5 py-3 text-ink-600">{p.ma_sale || '—'}</td>
                   <td className="border border-slate-200 px-5 py-3">
                     <p className="text-ink-600">{p.sdt_lam_viec || p.sdt || '—'}</p>
@@ -207,7 +212,7 @@ export default function TeamPage({ currentProfile }) {
                       </button>
                     )}
                     {!isMe && duocQuanLy(p) && (
-                      <button onClick={() => deleteAccount(p)}
+                      <button onClick={() => { setThongBao(''); setXoa(p) }}
                         className="ml-3 inline-flex items-center gap-1 text-xs text-rose-500 hover:text-rose-700">
                         <Trash2 size={13} /> Xoá
                       </button>
@@ -221,6 +226,10 @@ export default function TeamPage({ currentProfile }) {
       </div>
 
       {datMK && <DatLaiMatKhauModal p={datMK} onClose={() => setDatMK(null)} />}
+      {xoa && (
+        <XoaNhanSuModal p={xoa} all={all} onClose={() => setXoa(null)}
+          onDone={(tb) => { setXoa(null); setMessage(''); setThongBao(tb); load() }} />
+      )}
       {showCreate && (
         <CreateAccountForm me={currentProfile} dsPhongBan={dsPB}
           onClose={() => setShowCreate(false)} onCreated={() => { setShowCreate(false); load() }} />
@@ -232,6 +241,95 @@ export default function TeamPage({ currentProfile }) {
           onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load() }} />
       )}
     </div>
+  )
+}
+
+// Lưu danh sách phòng quản lý của leader (bảng leader_phong_ban — chỉ quản trị ghi được). Trả câu lỗi, hoặc '' nếu xong.
+async function luuPhongQuanLy(id, ds) {
+  const baoLoi = (e) => (e.code === '42P01' || /leader_phong_ban|schema cache/i.test(e.message || '')
+    ? 'Chưa lưu được phòng quản lý: cần chạy file SQL migration_52 trước.'
+    : 'Chưa lưu được phòng quản lý: ' + loiDeHieu(e))
+  const { error: e1 } = await supabase.from('leader_phong_ban').delete().eq('leader_id', id)
+  if (e1) return baoLoi(e1)
+  const hang = [...new Set(ds.filter(Boolean))].map((phong_ban) => ({ leader_id: id, phong_ban }))
+  if (hang.length) {
+    const { error: e2 } = await supabase.from('leader_phong_ban').insert(hang)
+    if (e2) return baoLoi(e2)
+  }
+  return ''
+}
+
+// Leader: chọn NHIỀU phòng quản lý (SRS CRM-05.2). Phòng đầu tiên được ghi lên hồ sơ cho các chức năng cũ.
+function PhongQuanLyField({ value, onChange, ds }) {
+  const tatCa = [...new Set([...ds, ...value])]   // phòng cũ đã xoá khỏi danh sách vẫn hiện để không mất dữ liệu
+  const bat = (x) => onChange(value.includes(x) ? value.filter((y) => y !== x) : [...value, x])
+  return (
+    <div className="col-span-2">
+      <p className="mb-1.5 text-sm font-medium text-navy-900">Phòng quản lý * <span className="font-normal text-ink-400">(chọn một hoặc nhiều)</span></p>
+      {tatCa.length === 0 ? <p className="text-sm text-ink-400">Chưa có phòng ban nào. Hãy tạo ở nút "Phòng ban".</p> : (
+        <div className="flex flex-wrap gap-2">
+          {tatCa.map((x) => (
+            <label key={x} className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm ${value.includes(x) ? 'border-coral-500 bg-coral-50 text-navy-900' : 'border-slate-200 text-ink-600'}`}>
+              <input type="checkbox" checked={value.includes(x)} onChange={() => bat(x)} /> {x}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// Xoá nhân sự (SRS CRM-13): chọn người nhận toàn bộ khách → chuyển khách → khoá tài khoản (không xoá hẳn).
+// Người nhận: xoá sale → leader quản lý phòng của sale đó hoặc quản trị; xoá leader / quản trị → quản trị.
+function XoaNhanSuModal({ p, all, onClose, onDone }) {
+  const [soKhach, setSoKhach] = useState(null)
+  const [nhanId, setNhanId] = useState('')
+  const [dang, setDang] = useState(false)
+  const [loi, setLoi] = useState('')
+  useEffect(() => {
+    supabase.from('customers').select('id', { count: 'exact', head: true }).eq('sale_id', p.id)
+      .then(({ count, error }) => setSoKhach(error ? null : count || 0))
+  }, [p.id])
+  const dangHoatDong = all.filter((x) => x.id !== p.id && x.active !== false)
+  const dsNhan = [
+    ...(laSale(p) ? dangHoatDong.filter((x) => laLeader(x) && !!p.phong_ban && phongCuaNguoi(x).includes(p.phong_ban)) : []),
+    ...dangHoatDong.filter((x) => laAdmin(x)),
+  ]
+  const tenNhan = dsNhan.find((x) => x.id === nhanId)?.full_name || ''
+
+  async function xacNhan(e) {
+    e.preventDefault()
+    if (!nhanId) { setLoi('Hãy chọn người nhận lại khách.'); return }
+    const ten = p.full_name || p.email
+    if (!window.confirm(`Chuyển ${soKhach ?? 'toàn bộ'} khách của "${ten}" cho ${tenNhan} và khoá tài khoản "${ten}"?`)) return
+    setDang(true); setLoi('')
+    const { data, error } = await supabase.functions.invoke('quan-ly-tai-khoa', { body: { action: 'delete', id: p.id, nhan_id: nhanId } })
+    setDang(false)
+    const m = data?.error || error?.message
+    if (m) { setLoi(m); return }
+    onDone(`Đã chuyển ${data?.so_khach ?? 0} khách của ${ten} cho ${tenNhan} và khoá tài khoản ${ten}.`)
+  }
+
+  return (
+    <Modal title={`Xoá nhân sự: ${p.full_name || p.email}`} onClose={onClose}>
+      <form onSubmit={xacNhan} className="space-y-4">
+        <p className="text-sm text-ink-600">
+          {soKhach === null ? 'Đang đếm số khách…' : <>Người này đang phụ trách <b>{soKhach.toLocaleString('vi-VN')}</b> khách.</>}{' '}
+          Toàn bộ khách sẽ chuyển cho người nhận bên dưới, giữ nguyên trạng thái, lịch hẹn, báo giá và lịch sử chăm sóc.
+          Sau đó tài khoản bị <b>khoá</b> (không đăng nhập được nữa, dữ liệu cũ vẫn giữ).
+        </p>
+        <Select label="Người nhận lại khách *" value={nhanId} onChange={(e) => setNhanId(e.target.value)}>
+          <option value="">-- Chọn người nhận --</option>
+          {dsNhan.map((x) => <option key={x.id} value={x.id}>{x.full_name || x.email} · {tenVaiTro(x.role)}</option>)}
+        </Select>
+        {dsNhan.length === 0 && <p className="text-sm text-amber-700">Không có người nhận hợp lệ (leader của phòng hoặc quản trị đang hoạt động).</p>}
+        {loi && <p className="rounded-lg bg-rose-50 px-4 py-2 text-sm text-rose-600">{loi}</p>}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}>Huỷ</Button>
+          <Button type="submit" disabled={dang || !nhanId}>{dang ? 'Đang chuyển...' : 'Chuyển khách & khoá tài khoản'}</Button>
+        </div>
+      </form>
+    </Modal>
   )
 }
 
@@ -325,8 +423,10 @@ function PhongBanModal({ ds, soNguoi, onClose, onChanged }) {
 
 function CreateAccountForm({ me, dsPhongBan, onClose, onCreated }) {
   const leader = laLeader(me)
-  // Leader chỉ tạo được sale, và sale luôn thuộc phòng ban của leader
-  const [form, setForm] = useState({ ...EMPTY, phong_ban: leader ? (me.phong_ban || '') : '' })
+  // Leader chỉ tạo được sale, và sale luôn thuộc một trong các phòng leader quản lý
+  const phongCuaToi = phongCuaNguoi(me)
+  const [form, setForm] = useState({ ...EMPTY, phong_ban: leader ? (phongCuaToi[0] || '') : '', phong_quan_ly: [] })
+  const laLeaderMoi = !leader && form.role === 'leader'
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const canPhongBan = form.role !== 'admin'
@@ -335,13 +435,15 @@ function CreateAccountForm({ me, dsPhongBan, onClose, onCreated }) {
     e.preventDefault()
     setSaving(true)
     setError('')
-    if (leader && !me.phong_ban) { setSaving(false); setError('Hồ sơ của bạn chưa có phòng ban. Hãy nhờ quản trị viên cập nhật trước.'); return }
+    if (leader && phongCuaToi.length === 0) { setSaving(false); setError('Hồ sơ của bạn chưa có phòng ban. Hãy nhờ quản trị viên cập nhật trước.'); return }
     const ten = (form.full_name || '').trim().replace(/\s+/g, ' ')
     if (ten.split(' ').length < 2) { setSaving(false); setError('Vui lòng nhập đầy đủ họ và tên (ít nhất 2 từ, ví dụ: Nguyễn Văn A).'); return }
-    if (canPhongBan && !(form.phong_ban || '').trim()) { setSaving(false); setError('Vui lòng chọn phòng ban cho sale này.'); return }
+    if (laLeaderMoi && form.phong_quan_ly.length === 0) { setSaving(false); setError('Vui lòng chọn ít nhất một phòng quản lý cho leader.'); return }
+    if (canPhongBan && !laLeaderMoi && !(form.phong_ban || '').trim()) { setSaving(false); setError('Vui lòng chọn phòng ban cho sale này.'); return }
 
+    const phongBan = laLeaderMoi ? form.phong_quan_ly[0] : canPhongBan ? form.phong_ban : ''
     const { data, error: fnError } = await supabase.functions.invoke('quan-ly-tai-khoa', {
-      body: { action: 'create', profile: { ...form, full_name: ten, role: leader ? 'sale' : form.role, phong_ban: canPhongBan ? form.phong_ban : '' } },
+      body: { action: 'create', profile: { ...form, full_name: ten, role: leader ? 'sale' : form.role, phong_ban: phongBan, phong_quan_ly: laLeaderMoi ? form.phong_quan_ly : [] } },
     })
     const msg = data?.error || fnError?.message
     if (msg) { setSaving(false); setError(msg); return }
@@ -351,14 +453,15 @@ function CreateAccountForm({ me, dsPhongBan, onClose, onCreated }) {
   }
 
   return (
-    <Modal title={leader ? `Tạo tài khoản sale cho team ${me.phong_ban || ''}` : 'Tạo tài khoản mới'} onClose={onClose} wide>
+    <Modal title={leader ? `Tạo tài khoản sale cho team ${phongCuaToi.join(', ')}` : 'Tạo tài khoản mới'} onClose={onClose} wide>
       <form onSubmit={handleSubmit} className="grid grid-cols-2 gap-4">
         <Input label="Họ và tên *" required value={form.full_name}
           onChange={(e) => setForm({ ...form, full_name: e.target.value })} placeholder="Nguyễn Văn A" />
         <Input label="Email (Gmail) đăng nhập *" type="email" required value={form.email}
           onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="ten.sale@gmail.com" />
-        {canPhongBan
-          ? <PhongBanField value={form.phong_ban} onChange={(v) => setForm({ ...form, phong_ban: v })} ds={dsPhongBan} khoa={leader} bat />
+        {canPhongBan && !laLeaderMoi
+          ? <PhongBanField value={form.phong_ban} onChange={(v) => setForm({ ...form, phong_ban: v })}
+              ds={leader ? phongCuaToi : dsPhongBan} khoa={leader && phongCuaToi.length <= 1} bat />
           : <div />}
         <Input label="Mật khẩu *" required minLength={6} value={form.password}
           onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Ít nhất 6 ký tự" />
@@ -370,7 +473,7 @@ function CreateAccountForm({ me, dsPhongBan, onClose, onCreated }) {
 
         {leader ? (
           <p className="col-span-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-ink-600">
-            Tài khoản mới có vai trò <b>Sale</b>, thuộc phòng ban <b>{me.phong_ban || '—'}</b> của bạn. Sale chỉ thấy khách hàng của mình, còn bạn xem được cả team.
+            Tài khoản mới có vai trò <b>Sale</b>, thuộc phòng ban <b>{form.phong_ban || '—'}</b> của bạn. Sale chỉ thấy khách hàng của mình, còn bạn xem được cả team.
           </p>
         ) : (
           <div className="col-span-2">
@@ -381,6 +484,7 @@ function CreateAccountForm({ me, dsPhongBan, onClose, onCreated }) {
             </Select>
           </div>
         )}
+        {laLeaderMoi && <PhongQuanLyField value={form.phong_quan_ly} onChange={(v) => setForm({ ...form, phong_quan_ly: v })} ds={dsPhongBan} />}
 
         <p className="col-span-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-ink-600">
           Bắt buộc: Họ tên, Email, Mật khẩu{canPhongBan ? ' và Phòng ban' : ''}. Các thông tin còn lại có thể bổ sung sau bằng nút Sửa.
@@ -405,6 +509,7 @@ function EditProfileForm({ profile, isMe, me, dsPhongBan, onClose, onSaved }) {
     ma_sale: profile.ma_sale || '',
     role: profile.role,
     phong_ban: profile.phong_ban || '',
+    phong_quan_ly: phongCuaNguoi(profile),
     sdt: profile.sdt || '',
     sdt_lam_viec: profile.sdt_lam_viec || '',
     ngay_sinh: profile.ngay_sinh || '',
@@ -414,6 +519,7 @@ function EditProfileForm({ profile, isMe, me, dsPhongBan, onClose, onSaved }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const canPhongBan = form.role !== 'admin'
+  const laLeaderSua = !leader && form.role === 'leader'   // quản trị đang sửa một leader: chọn nhiều phòng quản lý
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -421,7 +527,8 @@ function EditProfileForm({ profile, isMe, me, dsPhongBan, onClose, onSaved }) {
     setError('')
     const ten = (form.full_name || '').trim().replace(/\s+/g, ' ')
     if (ten.split(' ').length < 2) { setSaving(false); setError('Vui lòng nhập đầy đủ họ và tên (ít nhất 2 từ, ví dụ: Nguyễn Văn A).'); return }
-    if (!leader && canPhongBan && !(form.phong_ban || '').trim()) { setSaving(false); setError('Vui lòng chọn phòng ban cho sale này.'); return }
+    if (laLeaderSua && form.phong_quan_ly.length === 0) { setSaving(false); setError('Vui lòng chọn ít nhất một phòng quản lý cho leader.'); return }
+    if (!leader && canPhongBan && !laLeaderSua && !(form.phong_ban || '').trim()) { setSaving(false); setError('Vui lòng chọn phòng ban cho sale này.'); return }
     const patch = {
       full_name: ten,
       ma_sale: form.ma_sale || null,
@@ -431,12 +538,20 @@ function EditProfileForm({ profile, isMe, me, dsPhongBan, onClose, onSaved }) {
       ngay_vao_cty: form.ngay_vao_cty || null,
       link_fb: form.link_fb || null,
     }
-    if (!leader) { patch.role = form.role; patch.phong_ban = canPhongBan ? (form.phong_ban || null) : null }
+    if (!leader) {
+      patch.role = form.role
+      patch.phong_ban = laLeaderSua ? form.phong_quan_ly[0] : canPhongBan ? (form.phong_ban || null) : null
+    }
     const { error: err } = leader
       ? await supabase.functions.invoke('quan-ly-tai-khoa', { body: { action: 'update', id: profile.id, patch } }).then(({ data, error: fe }) => ({ error: (data?.error || fe?.message) ? { message: data?.error || fe?.message } : null }))
       : await supabase.from('profiles').update(patch).eq('id', profile.id)
+    if (err) { setSaving(false); setError(loiDeHieu(err)); return }
+    // Quản trị: cập nhật danh sách phòng quản lý (thành / vẫn là leader → lưu danh sách; thôi làm leader → bỏ)
+    if (!leader && (laLeaderSua || laLeader(profile))) {
+      const loiPQL = await luuPhongQuanLy(profile.id, laLeaderSua ? form.phong_quan_ly : [])
+      if (loiPQL) { setSaving(false); setError(loiPQL); return }
+    }
     setSaving(false)
-    if (err) { setError(loiDeHieu(err)); return }
     onSaved()
   }
 
@@ -446,7 +561,7 @@ function EditProfileForm({ profile, isMe, me, dsPhongBan, onClose, onSaved }) {
         <Input label="Họ và tên *" required value={form.full_name}
           onChange={(e) => setForm({ ...form, full_name: e.target.value })} />
         <Input label="Email đăng nhập" value={profile.email || ''} disabled className="bg-slate-50 text-ink-400" />
-        {canPhongBan
+        {canPhongBan && !laLeaderSua
           ? <PhongBanField value={form.phong_ban} onChange={(v) => setForm({ ...form, phong_ban: v })} ds={dsPhongBan} khoa={leader} bat />
           : <div />}
         <Input label="Mã sale" value={form.ma_sale}
@@ -459,7 +574,7 @@ function EditProfileForm({ profile, isMe, me, dsPhongBan, onClose, onSaved }) {
           <div className="col-span-2">
             <Select label="Vai trò" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
               <option value="sale">Sale — chỉ thấy khách của mình</option>
-              <option value="leader">Leader — thấy toàn bộ team (phòng ban) của mình</option>
+              <option value="leader">Leader — thấy toàn bộ team (các phòng ban) mình quản lý</option>
               <option value="admin">Quản trị — thấy toàn bộ công ty</option>
             </Select>
             {isMe && form.role !== 'admin' && laAdmin(profile) && (
@@ -468,6 +583,10 @@ function EditProfileForm({ profile, isMe, me, dsPhongBan, onClose, onSaved }) {
               </p>
             )}
           </div>
+        )}
+
+        {laLeaderSua && (
+          <PhongQuanLyField value={form.phong_quan_ly} onChange={(v) => setForm({ ...form, phong_quan_ly: v })} ds={dsPhongBan} />
         )}
 
         {error && <p className="col-span-2 text-sm text-rose-600">{error}</p>}

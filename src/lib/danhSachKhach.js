@@ -1,4 +1,4 @@
-import { giaTruocVat, labelOf, NGUON_KHACH_OPTIONS } from './constants'
+import { giaTruocVat, labelOf, NGUON_KHACH_OPTIONS, KENH_NGUON_OPTIONS } from './constants'
 import { chuanSo } from './sdt'
 import { ngayLocal, gioNgay } from './ngay'
 
@@ -108,7 +108,8 @@ export function dongExcelKhach(ds, { profileName, phongBanCua, tenTrangThai, luo
       'Hẹn chăm sóc tiếp': c.ngay_cham_soc_tiep_theo || '',
       'Số lượt chăm sóc': luotCS[c.id] || 0,
       'Trao đổi gần nhất': td ? `${profileName(td.nguoi)} (${gioNgay(td.thoiGian)}): ${td.noiDung}` : '',
-      'Nguồn khách hàng': labelOf(NGUON_KHACH_OPTIONS, c.nguon_khach) || '',
+      'Nguồn khách hàng': labelOf(KENH_NGUON_OPTIONS, c.kenh_nguon) || '',   // Facebook / Shopee / Tiktok / Website (SRS CRM-02)
+      'Nguồn data': labelOf(NGUON_KHACH_OPTIONS, c.nguon_khach) || '',        // cột cũ: Giới thiệu / Tự tìm / Marketing / Khác
       'Ngày tạo': ngayLocal(c.created_at),
       'Tổng doanh thu (chưa VAT)': doanhThu[c.id] || 0,
     }
