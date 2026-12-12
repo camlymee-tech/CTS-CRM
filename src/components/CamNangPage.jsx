@@ -20,7 +20,7 @@ export default function CamNangPage() {
   return (
     <div className="flex-1 overflow-y-auto">
       <header className="border-b border-slate-200 bg-white px-8 py-4">
-        <h1 className="font-display text-xl font-bold text-navy-900">Cẩm nang sale mới</h1>
+        <h1 className="font-display text-xl font-bold text-navy-900">Đào tạo</h1>
         <p className="text-xs text-ink-400">Học theo lộ trình, bấm tình huống để xem cách trả lời</p>
       </header>
       <div className="space-y-6 px-8 py-6">
