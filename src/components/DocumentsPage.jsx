@@ -1,21 +1,35 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, Search, Pin, Pencil, Trash2, ExternalLink, ArrowLeft, Paperclip } from 'lucide-react'
+import { Plus, Search, Pin, Pencil, Trash2, ExternalLink, ArrowLeft, Paperclip, Settings2, Check, X } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { Button, Input, Select, Textarea, Badge, Modal } from './ui'
 import DocumentFiles from './DocumentFiles'
 import { laAdmin, laLeader, laQuanLy } from '../lib/quyen'
 import { loiDeHieu } from '../lib/loi'
 
-const DANH_MUC = [
-  { value: 'tai_lieu_cong_viec', label: 'Tài liệu công việc', className: 'bg-slate-100 text-slate-600' },
-  { value: 'dao_tao_sale', label: 'Đào tạo sale mới', className: 'bg-teal-50 text-teal-600' },
-  { value: 'quy_dinh', label: 'Quy định công ty', className: 'bg-navy-900 text-white' },
-  { value: 'chinh_sach', label: 'Chính sách', className: 'bg-coral-50 text-coral-600' },
-  { value: 'kiem_tra', label: 'Kiểm tra', className: 'bg-amber-100 text-amber-700' },
+// Danh mục mặc định (dùng khi chưa chạy migration_54 hoặc chưa tải được)
+const MAC_DINH = [
+  { value: 'tai_lieu_cong_viec', label: 'Tài liệu công việc' },
+  { value: 'dao_tao_sale', label: 'Đào tạo sale mới' },
+  { value: 'quy_dinh', label: 'Quy định công ty' },
+  { value: 'chinh_sach', label: 'Chính sách' },
+  { value: 'kiem_tra', label: 'Kiểm tra' },
 ]
+// Màu huy hiệu: 5 mục gốc giữ màu cũ, mục mới lấy màu theo thứ tự
+const MAU_GOC = {
+  tai_lieu_cong_viec: 'bg-slate-100 text-slate-600',
+  dao_tao_sale: 'bg-teal-50 text-teal-600',
+  quy_dinh: 'bg-navy-900 text-white',
+  chinh_sach: 'bg-coral-50 text-coral-600',
+  kiem_tra: 'bg-amber-100 text-amber-700',
+}
+const MAU_MOI = ['bg-indigo-50 text-indigo-600', 'bg-rose-50 text-rose-600', 'bg-emerald-50 text-emerald-600',
+  'bg-sky-50 text-sky-600', 'bg-violet-50 text-violet-600', 'bg-orange-50 text-orange-600']
+const themMau = (ds) => ds.map((d, i) => ({ ...d, className: MAU_GOC[d.value] || MAU_MOI[i % MAU_MOI.length] }))
 
-const labelDM = (v) => DANH_MUC.find((d) => d.value === v)?.label ?? v
-const classDM = (v) => DANH_MUC.find((d) => d.value === v)?.className ?? 'bg-slate-100 text-slate-600'
+function taoMa(ten) {
+  return ten.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
+    .toLowerCase().trim().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40)
+}
 
 export default function DocumentsPage({ currentProfile }) {
   const [docs, setDocs] = useState([])
@@ -26,12 +40,22 @@ export default function DocumentsPage({ currentProfile }) {
   const [showForm, setShowForm] = useState(false)
   const [editing, setEditing] = useState(null)
   const [viewing, setViewing] = useState(null)
+  const [dsDM, setDsDM] = useState(themMau(MAC_DINH))
+  const [quanLyDM, setQuanLyDM] = useState(false)
 
   const isAdmin = laAdmin(currentProfile)
   const quanLy = laQuanLy(currentProfile)   // admin / leader được thêm tài liệu
   const suaDuoc = (d) => isAdmin || (quanLy && d?.created_by === currentProfile.id)   // leader chỉ sửa tài liệu mình tạo
 
-  useEffect(() => { load() }, [])
+  useEffect(() => { load(); taiDM() }, [])
+
+  async function taiDM() {
+    const { data, error } = await supabase.from('document_categories').select('value,label').order('thu_tu').order('created_at')
+    if (!error && data?.length) setDsDM(themMau(data))
+  }
+  const DANH_MUC = dsDM
+  const labelDM = (v) => DANH_MUC.find((d) => d.value === v)?.label ?? v
+  const classDM = (v) => DANH_MUC.find((d) => d.value === v)?.className ?? 'bg-slate-100 text-slate-600'
 
   async function load() {
     setLoading(true)
@@ -69,7 +93,7 @@ export default function DocumentsPage({ currentProfile }) {
     return DANH_MUC
       .map((dm) => ({ ...dm, ds: filtered.filter((d) => d.danh_muc === dm.value).sort(sapXep) }))
       .filter((g) => g.ds.length > 0)
-  }, [filtered])
+  }, [filtered, DANH_MUC])
 
   if (viewing) {
     return (
@@ -113,7 +137,7 @@ export default function DocumentsPage({ currentProfile }) {
         </div>
 
         {showForm && (
-          <DocumentForm doc={editing} currentProfile={currentProfile}
+          <DocumentForm doc={editing} currentProfile={currentProfile} danhMuc={DANH_MUC}
             onClose={() => setShowForm(false)}
             onSaved={async () => {
               setShowForm(false)
@@ -133,11 +157,18 @@ export default function DocumentsPage({ currentProfile }) {
           <h1 className="font-display text-xl font-bold text-navy-900">Tài liệu</h1>
           <p className="text-sm text-ink-600">Quy định, chính sách, tài liệu đào tạo và hướng dẫn công việc</p>
         </div>
-        {quanLy && (
-          <Button onClick={() => { setEditing(null); setShowForm(true) }}>
-            <Plus size={16} /> Thêm tài liệu
-          </Button>
-        )}
+        <div className="flex items-center gap-2">
+          {isAdmin && (
+            <Button variant="secondary" onClick={() => setQuanLyDM(true)}>
+              <Settings2 size={16} /> Quản lý danh mục
+            </Button>
+          )}
+          {quanLy && (
+            <Button onClick={() => { setEditing(null); setShowForm(true) }}>
+              <Plus size={16} /> Thêm tài liệu
+            </Button>
+          )}
+        </div>
       </header>
 
       <div className="mx-8 mt-6 flex flex-wrap items-center gap-3 rounded-2xl bg-white p-4 shadow-sm">
@@ -211,15 +242,118 @@ export default function DocumentsPage({ currentProfile }) {
       </div>
 
       {showForm && (
-        <DocumentForm doc={editing} currentProfile={currentProfile}
+        <DocumentForm doc={editing} currentProfile={currentProfile} danhMuc={DANH_MUC}
           onClose={() => setShowForm(false)}
           onSaved={() => { setShowForm(false); load() }} />
+      )}
+      {quanLyDM && (
+        <QuanLyDanhMuc ds={DANH_MUC} onClose={() => setQuanLyDM(false)}
+          onChanged={async () => { await taiDM(); load() }} />
       )}
     </div>
   )
 }
 
-function DocumentForm({ doc, currentProfile, onClose, onSaved }) {
+function QuanLyDanhMuc({ ds, onClose, onChanged }) {
+  const [moi, setMoi] = useState('')
+  const [sua, setSua] = useState(null)   // { value, label }
+  const [msg, setMsg] = useState('')
+  const [soTL, setSoTL] = useState({})
+
+  useEffect(() => {
+    supabase.from('documents').select('danh_muc').then(({ data }) => {
+      const d = {}
+      for (const x of data || []) d[x.danh_muc] = (d[x.danh_muc] || 0) + 1
+      setSoTL(d)
+    })
+  }, [ds])
+
+  async function xong(error, ok) {
+    if (error) {
+      setMsg('Lỗi: ' + loiDeHieu(error) + (/document_categories/.test(error.message || '') ? ' — chị cần chạy file SQL migration_54 trước.' : ''))
+      return
+    }
+    setMsg(ok || '')
+    await onChanged()
+  }
+
+  async function them() {
+    const label = moi.trim()
+    if (!label) return
+    const value = taoMa(label)
+    if (!value) { setMsg('Tên không hợp lệ, hãy dùng chữ và số.'); return }
+    if (ds.some((d) => d.value === value || d.label.toLowerCase() === label.toLowerCase())) {
+      setMsg('Đã có danh mục trùng tên này rồi.'); return
+    }
+    const { error } = await supabase.from('document_categories').insert({ value, label, thu_tu: ds.length + 1 })
+    if (!error) setMoi('')
+    await xong(error)
+  }
+
+  async function luuTen() {
+    const label = sua.label.trim()
+    if (!label) return
+    if (ds.some((d) => d.value !== sua.value && d.label.toLowerCase() === label.toLowerCase())) { setMsg('Đã có danh mục trùng tên này rồi.'); return }
+    const { error } = await supabase.from('document_categories').update({ label }).eq('value', sua.value)
+    if (!error) setSua(null)
+    await xong(error)
+  }
+
+  async function xoa(d) {
+    if (soTL[d.value] > 0) {
+      setMsg(`Không xoá được "${d.label}" vì đang có ${soTL[d.value]} tài liệu. Hãy chuyển các tài liệu đó sang danh mục khác trước.`)
+      return
+    }
+    if (!window.confirm(`Xoá danh mục "${d.label}"?`)) return
+    const { error } = await supabase.from('document_categories').delete().eq('value', d.value)
+    await xong(error)
+  }
+
+  return (
+    <Modal title="Quản lý danh mục tài liệu" onClose={onClose} wide>
+      <p className="mb-4 rounded-lg bg-slate-50 px-3 py-2.5 text-xs text-ink-600">
+        Thay đổi áp dụng cho ô chọn danh mục và bộ lọc ở trang Tài liệu. Danh mục đang có tài liệu thì không xoá được,
+        cần chuyển tài liệu sang danh mục khác trước.
+      </p>
+      {msg && <p className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">{msg}</p>}
+
+      <div className="mb-4 space-y-1.5">
+        {ds.map((d) => (
+          <div key={d.value} className="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2.5">
+            {sua?.value === d.value ? (
+              <>
+                <Input value={sua.label} onChange={(e) => setSua({ ...sua, label: e.target.value })} className="flex-1" autoFocus />
+                <button type="button" onClick={luuTen} className="text-emerald-600"><Check size={16} /></button>
+                <button type="button" onClick={() => setSua(null)} className="text-ink-400"><X size={16} /></button>
+              </>
+            ) : (
+              <>
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <Badge className={d.className}>{d.label}</Badge>
+                  <span className="text-xs text-ink-400">{soTL[d.value] || 0} tài liệu</span>
+                </div>
+                <button type="button" onClick={() => setSua({ value: d.value, label: d.label })} className="text-ink-400 hover:text-coral-500"><Pencil size={14} /></button>
+                <button type="button" onClick={() => xoa(d)} className="text-ink-400 hover:text-rose-500"><Trash2 size={14} /></button>
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+
+      <div className="flex items-end gap-2 border-t border-slate-100 pt-4">
+        <div className="flex-1">
+          <Input label="Thêm danh mục mới" value={moi} placeholder="Gõ tên rồi bấm Thêm"
+            onChange={(e) => setMoi(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); them() } }} />
+        </div>
+        <Button type="button" variant="secondary" onClick={them}><Plus size={15} /> Thêm</Button>
+        <Button type="button" onClick={onClose}>Xong</Button>
+      </div>
+    </Modal>
+  )
+}
+
+function DocumentForm({ doc, currentProfile, danhMuc, onClose, onSaved }) {
   const isEdit = !!doc
   const [form, setForm] = useState({
     tieu_de: doc?.tieu_de || '',
@@ -266,7 +400,7 @@ function DocumentForm({ doc, currentProfile, onClose, onSaved }) {
 
         <Select label="Danh mục" value={form.danh_muc}
           onChange={(e) => setForm({ ...form, danh_muc: e.target.value })}>
-          {DANH_MUC.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
+          {danhMuc.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
         </Select>
 
         <Input label="Mô tả ngắn" value={form.mo_ta}
