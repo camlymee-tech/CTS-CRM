@@ -1,6 +1,6 @@
 -- ============================================================================
 -- CẤU TRÚC DATABASE THẬT — CTS CRM (Supabase, dự án blfwakdshhevprrbmwuk)
--- Ảnh chụp ngày 14/12/2026 (sau migration 55), đọc thẳng từ database qua Supabase MCP.
+-- Ảnh chụp ngày 14/12/2026 (sau migration 56), đọc thẳng từ database qua Supabase MCP.
 -- Từng phần đã so mã md5 với database: khớp từng ký tự.
 --
 -- DÙNG ĐỂ: tra cứu bảng / cột / hàm / trigger / quyền (RLS) đang chạy thật.
@@ -616,6 +616,7 @@ CREATE INDEX IF NOT EXISTS customer_logs_user_hanh_dong_idx ON public.customer_l
 CREATE INDEX IF NOT EXISTS idx_logs_customer ON public.customer_logs USING btree (customer_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_customers_loai ON public.customers USING btree (loai_khach);
 CREATE INDEX IF NOT EXISTS idx_customers_sale ON public.customers USING btree (sale_id);
+CREATE INDEX IF NOT EXISTS idx_customers_updated_at ON public.customers USING btree (updated_at);
 CREATE INDEX IF NOT EXISTS idx_customers_trangthai ON public.customers USING btree (trang_thai_cham_soc);
 CREATE INDEX IF NOT EXISTS idx_dao_tao_file_bai ON public.dao_tao_file USING btree (bai_id);
 CREATE INDEX IF NOT EXISTS idx_document_files_doc ON public.document_files USING btree (document_id);
@@ -629,7 +630,7 @@ CREATE INDEX IF NOT EXISTS idx_fees_nganh ON public.shopee_fees USING btree (nga
 CREATE UNIQUE INDEX IF NOT EXISTS uq_fees_nganh ON public.shopee_fees USING btree (nganh_1, nganh_2);
 
 
--- ===== 4. HÀM (39 hàm, schema public) =====
+-- ===== 4. HÀM (42 hàm, schema public) =====
 CREATE OR REPLACE FUNCTION public.bao_ve_quyen_profile()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -1108,6 +1109,20 @@ AS $function$
   );
 $function$;
 
+CREATE OR REPLACE FUNCTION public.moc_doi_trang_thai(p_ma text[])
+ RETURNS TABLE(customer_id uuid, hanh_dong text, created_at timestamp with time zone)
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public'
+AS $function$
+  select l.customer_id, 'Đổi trạng thái'::text, max(l.created_at)
+  from customer_logs l
+  join customers c on c.id = l.customer_id
+  where l.hanh_dong = 'Đổi trạng thái'
+    and c.trang_thai_cham_soc = any(p_ma)
+  group by l.customer_id
+$function$;
+
 CREATE OR REPLACE FUNCTION public.nhap_duoc_san_luong(uid uuid)
  RETURNS boolean
  LANGUAGE sql
@@ -1370,6 +1385,60 @@ AS $function$
   left join dem on dem.customer_id = ids.customer_id
 $function$;
 
+CREATE OR REPLACE FUNCTION public.tom_tat_khach_tu(p_tu timestamp with time zone DEFAULT NULL::timestamp with time zone)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public'
+AS $function$
+  with doi as (
+    select l.customer_id from customer_logs l where p_tu is null or l.created_at >= p_tu
+    union
+    select i.customer_id from customer_interactions i where p_tu is null or i.created_at >= p_tu
+  ),
+  nk as (
+    select distinct on (l.customer_id)
+      l.customer_id, l.hanh_dong, l.user_id, to_json(l.created_at) #>> '{}' as created_at
+    from customer_logs l
+    where l.customer_id in (select doi.customer_id from doi)
+    order by l.customer_id, l.created_at desc, l.id
+  ),
+  cs as (
+    select i.*,
+      coalesce(to_json(i.ngay_thuc_hien) #>> '{}', to_json(i.created_at) #>> '{}', '') as tg
+    from customer_interactions i
+    where i.customer_id in (select doi.customer_id from doi)
+  ),
+  td as (
+    select distinct on (cs.customer_id)
+      cs.customer_id, coalesce(nullif(cs.loai, ''), 'khac') as loai, cs.sale_id, cs.noi_dung, cs.tg
+    from cs
+    order by cs.customer_id, cs.tg collate "C" desc, cs.ngay_thuc_hien desc, cs.id
+  ),
+  dem as (
+    select cs.customer_id, count(*)::int as so from cs group by cs.customer_id
+  ),
+  ids as (
+    select nk.customer_id from nk union select td.customer_id from td
+  )
+  select jsonb_build_object(
+    'luc', to_json(now()) #>> '{}',
+    'tong_cs', (select count(*) from customer_interactions),
+    'ds', coalesce((
+      select jsonb_agg(jsonb_build_array(
+        ids.customer_id,
+        nk.hanh_dong, nk.user_id, nk.created_at,
+        td.loai, td.sale_id, td.noi_dung, td.tg,
+        coalesce(dem.so, 0)
+      ))
+      from ids
+      left join nk on nk.customer_id = ids.customer_id
+      left join td on td.customer_id = ids.customer_id
+      left join dem on dem.customer_id = ids.customer_id
+    ), '[]'::jsonb)
+  )
+$function$;
+
 CREATE OR REPLACE FUNCTION public.tu_tao_hop_dong()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -1390,6 +1459,19 @@ begin
 
   return new;
 end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.van_tay_khach()
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public'
+AS $function$
+  select jsonb_build_object(
+    'so', count(*),
+    'bam', encode(sha256(convert_to(coalesce(string_agg(c.id::text, ',' order by c.id), ''), 'UTF8')), 'hex')
+  )
+  from customers c
 $function$;
 
 CREATE OR REPLACE FUNCTION public.xem_duoc_nhan_su(uid uuid)

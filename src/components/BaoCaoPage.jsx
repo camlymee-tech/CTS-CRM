@@ -2,6 +2,7 @@
 import { layHet, loiDauTien } from '../lib/layHet'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { docNho, ghiNho } from '../lib/nhoTrang'
+import { taiKhach } from '../lib/khoKhach'
 import { Download, Users, Trophy, PhoneCall, Hourglass, MessageCircle, UserPlus, AlertTriangle } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { layNhanSu } from '../lib/nhanSu'
@@ -54,12 +55,7 @@ export default function BaoCaoPage({ currentProfile }) {
     const chiCuaMinh = laSale(currentProfile)
     const truyVanProfiles = layNhanSu()
     // Sale không xem trực tiếp được khách/nhật ký của đồng nghiệp: dùng hàm team_* (chỉ trả số liệu, không có tên/SĐT khách)
-    // Cột cần cho báo cáo; kenh_nguon chỉ có sau migration 51 — chưa chạy thì tải lại không có cột đó
-    const COT_KHACH = 'id, ten_khach, sale_id, trang_thai_cham_soc, khu_vuc, created_at, ngay_lien_he_gan_nhat, ngay_cham_soc_tiep_theo'
-    const taiKhach = async () => {
-      const kq = await layHet(() => supabase.from('customers').select(`${COT_KHACH}, kenh_nguon`).order('id'))
-      return kq.error?.code === '42703' ? layHet(() => supabase.from('customers').select(COT_KHACH).order('id')) : kq
-    }
+    // Quản trị / leader: khách lấy từ kho khách dùng chung (lib/khoKhach) — mở lại trang chỉ tải khách thay đổi
     // Sale: hàm team_khach không trả ngày hẹn → lấy riêng ngày hẹn khách của chính mình (để tính tỷ lệ chậm hẹn)
     const taiKhachSale = async () => {
       const [kq, hen] = await Promise.all([
@@ -78,7 +74,7 @@ export default function BaoCaoPage({ currentProfile }) {
       layHet(() => supabase.rpc('team_muc_tieu_so')),
       layHet(() => supabase.rpc('team_muc_tieu_ngay')),
     ]) : await Promise.all([
-      taiKhach(),
+      taiKhach(currentProfile.id),
       truyVanProfiles,
       layHet(() => supabase.from('customer_interactions').select('customer_id, sale_id, ngay_thuc_hien, created_at').order('id')),
       layHet(() => supabase.from('customer_logs').select('customer_id, user_id, hanh_dong, chi_tiet, created_at')
