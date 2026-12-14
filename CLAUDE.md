@@ -31,12 +31,16 @@ không tự ý refactor lớn. Mọi chữ hiện cho người dùng viết bằ
 - Quyền thật nằm ở database (RLS). Lọc ở giao diện chỉ để hiển thị gọn, không thay được RLS.
 
 ## Database (Supabase)
-- Không có Supabase CLI. Migration là file `supabase/migration_NN_ten.sql`, người dùng **chạy tay** trong SQL Editor.
-- Đổi database = tạo file migration **số tiếp theo** (hiện mới nhất là 53), viết sao cho **chạy lại nhiều lần vẫn an toàn**
+- Không có Supabase CLI. Migration là file `supabase/migration_NN_ten.sql`, chạy trong SQL Editor. Từ 14/12 có **Supabase MCP**
+  (`.mcp.json`, chỉ nối dự án CTS CRM `blfwakdshhevprrbmwuk`): Claude chạy được SQL — đọc thì tự làm, **ghi / đổi DB thật thì hỏi
+  người dùng trước**; vẫn phải lưu file migration vào repo.
+- Đổi database = tạo file migration **số tiếp theo** (hiện mới nhất là 55; `git pull` trước khi đặt số — người khác cũng thêm migration), viết sao cho **chạy lại nhiều lần vẫn an toàn**
   (`create … if not exists`, `drop policy if exists` rồi `create policy`, `create or replace function`).
   Đưa file cho người dùng chạy và nói rõ cần chạy — code mới không tự có bảng/cột mới.
 - `supabase/schema.sql` và các migration trong repo **không đủ** để dựng lại database: thiếu 19, 20, 26, 27, 36 (bảng
-  `muc_tieu_ngay`, `muc_tieu_so` — số 36 trong repo là file khác), 37–40, 46. Cần biết schema thật thì nhờ người dùng xuất từ SQL Editor.
+  `muc_tieu_ngay`, `muc_tieu_so` — số 36 trong repo là file khác), 37–40, 46. **Cấu trúc thật** (bảng, hàm, trigger, RLS, cron)
+  nằm ở `supabase/schema_thuc_te.sql` — ảnh chụp 14/12 qua MCP, chỉ để tra cứu, không chạy. Chạy migration mới xong thì chụp lại file này
+  (đọc catalog qua MCP, so md5 từng phần); không chép mật khẩu / khoá bí mật vào.
 - Hàm SQL mới tạo chỉ `authenticated` / `service_role` gọi được (đã thu hồi quyền của PUBLIC/anon).
 
 ## Edge Functions (`supabase/functions/`)
@@ -55,7 +59,8 @@ Deploy bằng cách dán code vào Supabase Dashboard → Edge Functions.
   không tải được hồ sơ thì App hiện màn báo lỗi có nút Thử lại / Đăng xuất.
 - Trang đang dùng: Checklist (`ChecklistPage`, `MucTieuNgay`), Khách hàng (`CustomerList` + `khachHang/`, hồ sơ
   `CustomerDetail` + `hoSoKhach/` mỗi tab một file, `CustomerForm`, `TaiKhachLenModal`, `ChiaKhachModal`, `OrderForm`),
-  Báo cáo (`BaoCaoPage` + `baoCao/`, số liệu tính ở `lib/baoCao.js`), Tính giá bán (`BaoGiaPage`),
+  Báo cáo (`BaoCaoPage` + `baoCao/`, số liệu tính ở `lib/baoCao.js`; tab Đánh giá NV mới = `baoCao/DanhGiaNvMoi.jsx`
+  + `lib/danhGiaNvMoi.js` + hàm DB `danh_gia_nv_moi`, migration 55), Tính giá bán (`BaoGiaPage`),
   Tài liệu, Đào tạo, Thông báo, Nhân sự (`TeamPage`, chỉ admin/leader).
 - Trang Khách hàng tải hết khách rồi lọc / phân trang trên trình duyệt (~3.500 khách vẫn nhanh). Cột nhật ký / chăm sóc gần
   nhất + số lượt lấy qua `lib/tomTatKhach.js` (hàm DB `tom_tat_khach`, migration 49 — chưa chạy thì tự tải cách cũ).

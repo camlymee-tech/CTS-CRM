@@ -14,10 +14,12 @@ import { laAdmin, laQuanLy, laSale } from '../lib/quyen'
 import { tinhBaoCao, duLieuExcel, tb1, mauChu, hienPt2 } from '../lib/baoCao'
 import { Thanh, Vong, TheKpi, BangMucTieuPhong } from './baoCao/PhanTuBaoCao'
 import { BangHieuSuat, BangSoSanhPhong, BangChiTietPhong, MaTranChotDon } from './baoCao/BangChiSo'
+import DanhGiaNvMoi from './baoCao/DanhGiaNvMoi'
 
 const TABS = [
   { key: 'tong_quan', label: 'Tổng quan' },
   { key: 'muc_tieu', label: 'Báo cáo mục tiêu' },
+  { key: 'danh_gia', label: 'Đánh giá NV mới' },
 ]
 
 const MAU_HEX = {
@@ -127,6 +129,9 @@ export default function BaoCaoPage({ currentProfile }) {
         ))}
       </div>
 
+      {tab === 'danh_gia' ? (
+        <div className="flex-1 overflow-y-auto"><DanhGiaNvMoi currentProfile={currentProfile} /></div>
+      ) : (
       <div className="flex-1 overflow-y-auto">
         <div className="mx-8 mt-6 flex flex-wrap items-end gap-3 rounded-2xl bg-white p-4 shadow-sm">
           <Select label="Kỳ báo cáo" value={ky} onChange={(e) => setKy(e.target.value)} className="w-44">
@@ -288,6 +293,7 @@ export default function BaoCaoPage({ currentProfile }) {
           </div>
         )}
       </div>
+      )}
     </div>
   )
 }
