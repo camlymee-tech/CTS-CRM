@@ -90,9 +90,12 @@ export default function DocumentsPage({ currentProfile }) {
       if (!!b.ghim !== !!a.ghim) return b.ghim ? 1 : -1
       return a.tieu_de.localeCompare(b.tieu_de, 'vi', { numeric: true, sensitivity: 'base' })
     }
-    return DANH_MUC
-      .map((dm) => ({ ...dm, ds: filtered.filter((d) => d.danh_muc === dm.value).sort(sapXep) }))
-      .filter((g) => g.ds.length > 0)
+    const coDM = new Set(DANH_MUC.map((d) => d.value))
+    const moCoi = filtered.filter((d) => !coDM.has(d.danh_muc)).sort(sapXep)   // danh mục đã bị xoá: vẫn phải hiện để sửa lại
+    return [
+      ...DANH_MUC.map((dm) => ({ ...dm, ds: filtered.filter((d) => d.danh_muc === dm.value).sort(sapXep) })),
+      { value: '__chua_phan_loai', label: 'Chưa phân loại', className: 'bg-rose-50 text-rose-600', ds: moCoi },
+    ].filter((g) => g.ds.length > 0)
   }, [filtered, DANH_MUC])
 
   if (viewing) {
@@ -357,7 +360,7 @@ function DocumentForm({ doc, currentProfile, danhMuc, onClose, onSaved }) {
   const isEdit = !!doc
   const [form, setForm] = useState({
     tieu_de: doc?.tieu_de || '',
-    danh_muc: doc?.danh_muc || 'tai_lieu_cong_viec',
+    danh_muc: danhMuc.some((d) => d.value === doc?.danh_muc) ? doc.danh_muc : (isEdit ? '' : (danhMuc[0]?.value || '')),
     mo_ta: doc?.mo_ta || '',
     noi_dung: doc?.noi_dung || '',
     link_ngoai: doc?.link_ngoai || '',
@@ -398,8 +401,9 @@ function DocumentForm({ doc, currentProfile, danhMuc, onClose, onSaved }) {
           onChange={(e) => setForm({ ...form, tieu_de: e.target.value })}
           placeholder="VD: Quy trình chốt đơn dịch vụ vận hành" />
 
-        <Select label="Danh mục" value={form.danh_muc}
+        <Select label="Danh mục *" required value={form.danh_muc}
           onChange={(e) => setForm({ ...form, danh_muc: e.target.value })}>
+          {!form.danh_muc && <option value="" disabled>-- Chọn danh mục --</option>}
           {danhMuc.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
         </Select>
 
