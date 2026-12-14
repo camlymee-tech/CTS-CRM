@@ -2,6 +2,7 @@
 import { layHet, loiDauTien } from '../lib/layHet'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { docNho, ghiNho } from '../lib/nhoTrang'
+import { taiKhach } from '../lib/khoKhach'
 import { Download, Users, Trophy, PhoneCall, Hourglass, MessageCircle, UserPlus, AlertTriangle } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { layNhanSu } from '../lib/nhanSu'
@@ -14,10 +15,12 @@ import { laAdmin, laQuanLy, laSale } from '../lib/quyen'
 import { tinhBaoCao, duLieuExcel, tb1, mauChu, hienPt2 } from '../lib/baoCao'
 import { Thanh, Vong, TheKpi, BangMucTieuPhong } from './baoCao/PhanTuBaoCao'
 import { BangHieuSuat, BangSoSanhPhong, BangChiTietPhong, MaTranChotDon } from './baoCao/BangChiSo'
+import DanhGiaNvMoi from './baoCao/DanhGiaNvMoi'
 
 const TABS = [
   { key: 'tong_quan', label: 'Tổng quan' },
   { key: 'muc_tieu', label: 'Báo cáo mục tiêu' },
+  { key: 'danh_gia', label: 'Đánh giá NV mới' },
 ]
 
 const MAU_HEX = {
@@ -52,12 +55,7 @@ export default function BaoCaoPage({ currentProfile }) {
     const chiCuaMinh = laSale(currentProfile)
     const truyVanProfiles = layNhanSu()
     // Sale không xem trực tiếp được khách/nhật ký của đồng nghiệp: dùng hàm team_* (chỉ trả số liệu, không có tên/SĐT khách)
-    // Cột cần cho báo cáo; kenh_nguon chỉ có sau migration 51 — chưa chạy thì tải lại không có cột đó
-    const COT_KHACH = 'id, ten_khach, sale_id, trang_thai_cham_soc, khu_vuc, created_at, ngay_lien_he_gan_nhat, ngay_cham_soc_tiep_theo'
-    const taiKhach = async () => {
-      const kq = await layHet(() => supabase.from('customers').select(`${COT_KHACH}, kenh_nguon`).order('id'))
-      return kq.error?.code === '42703' ? layHet(() => supabase.from('customers').select(COT_KHACH).order('id')) : kq
-    }
+    // Quản trị / leader: khách lấy từ kho khách dùng chung (lib/khoKhach) — mở lại trang chỉ tải khách thay đổi
     // Sale: hàm team_khach không trả ngày hẹn → lấy riêng ngày hẹn khách của chính mình (để tính tỷ lệ chậm hẹn)
     const taiKhachSale = async () => {
       const [kq, hen] = await Promise.all([
@@ -76,7 +74,7 @@ export default function BaoCaoPage({ currentProfile }) {
       layHet(() => supabase.rpc('team_muc_tieu_so')),
       layHet(() => supabase.rpc('team_muc_tieu_ngay')),
     ]) : await Promise.all([
-      taiKhach(),
+      taiKhach(currentProfile.id),
       truyVanProfiles,
       layHet(() => supabase.from('customer_interactions').select('customer_id, sale_id, ngay_thuc_hien, created_at').order('id')),
       layHet(() => supabase.from('customer_logs').select('customer_id, user_id, hanh_dong, chi_tiet, created_at')
@@ -127,6 +125,9 @@ export default function BaoCaoPage({ currentProfile }) {
         ))}
       </div>
 
+      {tab === 'danh_gia' ? (
+        <div className="flex-1 overflow-y-auto"><DanhGiaNvMoi currentProfile={currentProfile} /></div>
+      ) : (
       <div className="flex-1 overflow-y-auto">
         <div className="mx-8 mt-6 flex flex-wrap items-end gap-3 rounded-2xl bg-white p-4 shadow-sm">
           <Select label="Kỳ báo cáo" value={ky} onChange={(e) => setKy(e.target.value)} className="w-44">
@@ -288,6 +289,7 @@ export default function BaoCaoPage({ currentProfile }) {
           </div>
         )}
       </div>
+      )}
     </div>
   )
 }
