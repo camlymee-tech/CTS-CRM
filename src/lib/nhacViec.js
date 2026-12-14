@@ -84,19 +84,28 @@ export function tinhFollowUpHomNay({ khach = [], maDaChot = [], statuses = null,
     .map((x) => x.c)
 }
 
+// Nhật ký "Đổi trạng thái" cho tinhCanGoiLai: chỉ cần lần đổi gần nhất của từng khách đang ở trạng thái báo giá / hẹn đi đơn
+// → hàm database moc_doi_trang_thai (migration 56) trả đúng chừng đó (vài chục dòng thay vì cả ~7.000 dòng nhật ký).
+// Database chưa có hàm → tải hết nhật ký "Đổi trạng thái" như cũ (kết quả tính ra giống nhau).
+async function taiMocDoiTrangThai(supabase, statuses) {
+  const kq = await supabase.rpc('moc_doi_trang_thai', { p_ma: maCanGoiLai(statuses) })
+  if (!kq.error || !['PGRST202', '42883'].includes(kq.error.code)) return { data: kq.data || [], error: kq.error }
+  return layHet(() => supabase.from('customer_logs').select('customer_id, hanh_dong, created_at')
+    .eq('hanh_dong', 'Đổi trạng thái').order('created_at', { ascending: false }).order('id'))
+}
+
 // Tải dữ liệu nhắc việc dùng chung cho trang Checklist và huy hiệu số việc ở menu:
-// hợp đồng đang hiệu lực, đơn (trừ huỷ), dịch vụ trong đơn, báo cáo ADS, trạng thái khách, nhật ký "Đổi trạng thái".
+// hợp đồng đang hiệu lực, đơn (trừ huỷ), dịch vụ trong đơn, báo cáo ADS, trạng thái khách, lần "Đổi trạng thái" gần nhất.
 // Mọi bảng đều qua layHet → đủ dòng (trước đây nhật ký bị Supabase cắt ở 1.000 dòng dù xin 5.000).
 // error = lỗi tải đầu tiên (null nếu đủ) — không tính bảng báo cáo ADS, vì database chưa có bảng đó thì cứ coi là rỗng.
 export async function taiDuLieuNhacViec(supabase) {
-  const [hd, dn, it, bc, st, lg] = await Promise.all([
+  const st = await supabase.from('customer_statuses').select('ma, ten, la_chot, active')
+  const [hd, dn, it, bc, lg] = await Promise.all([
     layHet(() => supabase.from('contracts').select('*').eq('trang_thai', 'hieu_luc').order('id')),
     layHet(() => supabase.from('orders').select('*').neq('trang_thai', 'huy').order('id')),
     layHet(() => supabase.from('order_items').select('order_id, ten_dich_vu').order('id')),
     layHet(() => supabase.from('ads_bao_cao').select('*').order('id')),   // chưa chạy SQL thì trả rỗng, không sao
-    supabase.from('customer_statuses').select('ma, ten, la_chot, active'),
-    layHet(() => supabase.from('customer_logs').select('customer_id, hanh_dong, created_at')
-      .eq('hanh_dong', 'Đổi trạng thái').order('created_at', { ascending: false }).order('id')),
+    taiMocDoiTrangThai(supabase, st.data || []),
   ])
   return {
     hopDong: hd.data || [], don: dn.data || [], items: it.data || [], baoCao: bc.data || [], statuses: st.data || [], logs: lg.data || [],
@@ -128,12 +137,30 @@ export function choDemLai({ trang, lanDem, uid, bayGio = Date.now() }) {
   return cungNguoi ? 3000 : 0
 }
 
+// Huy hiệu chỉ cần những khách có thể được đếm (demViecCan bỏ qua mọi khách khác):
+// hẹn chăm sóc hôm nay, đang ở trạng thái báo giá / hẹn đi đơn, hoặc có hợp đồng đang hiệu lực.
+// → vài chục khách thay vì tải hết ~9.000 khách mỗi lần đếm. Số đếm ra giống hệt tải hết.
+const COT_DEM = 'id, sale_id, trang_thai_cham_soc, ngay_cham_soc_tiep_theo, ngay_lien_he_gan_nhat, created_at'
+async function taiKhachCanDem(supabase, { statuses, hopDong, homNay }) {
+  const ma = maCanGoiLai(statuses)
+  const dieuKien = [`ngay_cham_soc_tiep_theo.eq.${homNay}`]
+  if (ma.length) dieuKien.push(`trang_thai_cham_soc.in.(${ma.map((m) => `"${m}"`).join(',')})`)
+  const idsHd = [...new Set(hopDong.map((h) => h.customer_id).filter(Boolean))]
+  const [kq, ...kqHd] = await Promise.all([
+    layHet(() => supabase.from('customers').select(COT_DEM).or(dieuKien.join(',')).order('id')),
+    // khách có hợp đồng: tải theo mã, mỗi lần 100 (giữ địa chỉ gọi API ngắn)
+    ...Array.from({ length: Math.ceil(idsHd.length / 100) }, (_, i) =>
+      supabase.from('customers').select(COT_DEM).in('id', idsHd.slice(i * 100, i * 100 + 100))),
+  ])
+  const loi = loiDauTien(kq, ...kqHd)
+  const theoId = new Map()
+  for (const c of [...(kq.data || []), ...kqHd.flatMap((r) => r.data || [])]) theoId.set(c.id, c)
+  return { data: [...theoId.values()], error: loi }
+}
+
 // Tự tải rồi đếm (dùng cho huy hiệu khi không ở trang Checklist)
 export async function demNhacViec(supabase, { isAdmin, userId, me = null }) {
-  const [{ data: khach }, du, { data: profiles }] = await Promise.all([
-    layHet(() => supabase.from('customers').select('id, sale_id, trang_thai_cham_soc, ngay_cham_soc_tiep_theo, ngay_lien_he_gan_nhat, created_at').order('id')),
-    taiDuLieuNhacViec(supabase),
-    layNhanSu(),
-  ])
+  const [du, { data: profiles }] = await Promise.all([taiDuLieuNhacViec(supabase), layNhanSu()])
+  const { data: khach } = await taiKhachCanDem(supabase, { statuses: du.statuses, hopDong: du.hopDong, homNay: homNayLocal() })
   return demViecCan({ khach: khach || [], ...du, profiles: profiles || [], isAdmin, userId, me })
 }

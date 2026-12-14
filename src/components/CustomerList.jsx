@@ -26,6 +26,7 @@ import {
 import { ngayLocal } from '../lib/ngay'
 import { taiTomTatKhach } from '../lib/tomTatKhach'
 import { docNho, ghiNho } from '../lib/nhoTrang'
+import { taiKhach, xepMoiTaoTruoc } from '../lib/khoKhach'
 import { NGUON_KHACH_OPTIONS, labelOf } from '../lib/constants'
 
 // Các cột có thể bật/tắt (Khách hàng và Thao tác luôn hiển thị). sapXep = bấm tiêu đề để sắp xếp.
@@ -123,10 +124,8 @@ export default function CustomerList({ currentProfile }) {
   }
   const daMoTuLink = useRef(false)
 
-  useEffect(() => {
-    loadProfiles()
-    loadCustomers()
-  }, [])
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- chỉ tải 1 lần khi mở trang
+  useEffect(() => { loadProfiles(); loadCustomers() }, [])
 
   async function xoaKhach(c) {
     const canhBao = isAdmin
@@ -170,11 +169,11 @@ export default function CustomerList({ currentProfile }) {
     setLoiTai(null)
     // Tóm tắt nhật ký / chăm sóc và đơn hàng tải song song với danh sách khách
     const dangTaiThem = Promise.all([
-      taiTomTatKhach(),
+      taiTomTatKhach(currentProfile.id),   // lần sau chỉ tải khách có nhật ký / chăm sóc mới
       layHet(() => supabase.from('orders').select('customer_id, gia_tri, trang_thai').order('id')),
     ])
-    const kqKhach = await layHet(() => supabase.from('customers').select('*').order('created_at', { ascending: false }).order('id'))
-    const data = kqKhach.data
+    const kqKhach = await taiKhach(currentProfile.id)   // kho khách dùng chung: lần sau chỉ tải khách thay đổi
+    const data = kqKhach.data && xepMoiTaoTruoc(kqKhach.data)
     setLoiTai(kqKhach.error)
     // Tải ngầm mà lỗi hẳn (vd. mất mạng) thì giữ danh sách đang hiện, chỉ báo lỗi
     if (!kqKhach.error || !daCoDuLieu.current) setCustomers(data || [])

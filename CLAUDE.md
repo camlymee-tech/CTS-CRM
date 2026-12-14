@@ -21,6 +21,7 @@ không tự ý refactor lớn. Mọi chữ hiện cho người dùng viết bằ
 | Ngày "hôm nay", định dạng ngày, cộng ngày/tháng | `src/lib/ngay.js` (`homNayLocal`, `ngayLocal`, `gioNgay`, `dinhDangNgay`, `congNgay`, `congThang`, `soNgayGiua`) | `new Date().toISOString().slice(0, 10)` — đó là giờ UTC, trước 7h sáng ra ngày hôm qua |
 | Hiện lỗi cho người dùng | `loiDeHieu(error)` trong `src/lib/loi.js` | hiện thẳng `error.message` (tiếng Anh của database) |
 | Danh sách nhân sự | `layNhanSu()` trong `src/lib/nhanSu.js` (nhớ tạm 1 phút) | `supabase.from('profiles').select(...)` ở từng trang |
+| Danh sách khách đủ cột (Khách hàng, Checklist, Báo cáo của quản trị/leader) | `taiKhach(uid)` trong `src/lib/khoKhach.js` — nhớ trong tab, lần sau chỉ tải khách thêm/sửa (`updated_at`) + so "vân tay" (hàm DB `van_tay_khach`) | `layHet(() => supabase.from('customers').select('*'))` — mỗi lần ~1 MB, ngốn Egress gói miễn phí |
 | Lấy hơn 1.000 dòng | `layHet(() => query)` trong `src/lib/layHet.js` (query phải có `.order` theo cột không trùng, vd. `id`) | gọi thẳng, hoặc `.limit(5000)` — Supabase vẫn chỉ trả 1.000 dòng, mất dữ liệu không báo |
 | Trạng thái khách (tên, màu, khách chung, đã chốt…) | `useTrangThai()` trong `src/lib/StatusContext.jsx` (phần tải dữ liệu ở `StatusProvider.jsx`) | viết cứng mã trạng thái |
 
@@ -34,7 +35,7 @@ không tự ý refactor lớn. Mọi chữ hiện cho người dùng viết bằ
 - Không có Supabase CLI. Migration là file `supabase/migration_NN_ten.sql`, chạy trong SQL Editor. Từ 14/12 có **Supabase MCP**
   (`.mcp.json`, chỉ nối dự án CTS CRM `blfwakdshhevprrbmwuk`): Claude chạy được SQL — đọc thì tự làm, **ghi / đổi DB thật thì hỏi
   người dùng trước**; vẫn phải lưu file migration vào repo.
-- Đổi database = tạo file migration **số tiếp theo** (hiện mới nhất là 55; `git pull` trước khi đặt số — người khác cũng thêm migration), viết sao cho **chạy lại nhiều lần vẫn an toàn**
+- Đổi database = tạo file migration **số tiếp theo** (hiện mới nhất là 56; `git pull` trước khi đặt số — người khác cũng thêm migration), viết sao cho **chạy lại nhiều lần vẫn an toàn**
   (`create … if not exists`, `drop policy if exists` rồi `create policy`, `create or replace function`).
   Đưa file cho người dùng chạy và nói rõ cần chạy — code mới không tự có bảng/cột mới.
 - `supabase/schema.sql` và các migration trong repo **không đủ** để dựng lại database: thiếu 19, 20, 26, 27, 36 (bảng
@@ -62,9 +63,14 @@ Deploy bằng cách dán code vào Supabase Dashboard → Edge Functions.
   Báo cáo (`BaoCaoPage` + `baoCao/`, số liệu tính ở `lib/baoCao.js`; tab Đánh giá NV mới = `baoCao/DanhGiaNvMoi.jsx`
   + `lib/danhGiaNvMoi.js` + hàm DB `danh_gia_nv_moi`, migration 55), Tính giá bán (`BaoGiaPage`),
   Tài liệu, Đào tạo, Thông báo, Nhân sự (`TeamPage`, chỉ admin/leader).
-- Trang Khách hàng tải hết khách rồi lọc / phân trang trên trình duyệt (~3.500 khách vẫn nhanh). Cột nhật ký / chăm sóc gần
-  nhất + số lượt lấy qua `lib/tomTatKhach.js` (hàm DB `tom_tat_khach`, migration 49 — chưa chạy thì tự tải cách cũ).
+- Trang Khách hàng lấy hết khách (qua kho `lib/khoKhach.js`) rồi lọc / phân trang trên trình duyệt (~9.000 khách, 12/2026). Cột nhật ký /
+  chăm sóc gần nhất + số lượt lấy qua `lib/tomTatKhach.js` (hàm DB `tom_tat_khach_tu`, migration 56: lần sau chỉ trả khách có hoạt động mới,
+  tổng lượt chăm sóc lệch hoặc quá 30 phút thì tải lại hết; chưa có hàm thì dùng `tom_tat_khach` / cách cũ).
+- **Egress gói Supabase miễn phí chỉ 5 GB/tháng** (12/2026 đã dùng ~2 GB sau ~1 tuần). Đừng thêm chỗ tải hết một bảng lớn mỗi lần mở trang /
+  mỗi lần đếm: tải đúng phần cần (lọc ở database, hàm DB trả kết quả gọn) hoặc chỉ tải phần đổi.
 - Nhắc việc (trang Checklist + số trên menu): dữ liệu tải bằng `taiDuLieuNhacViec`, đếm bằng `demViecCan` (`lib/nhacViec.js`).
+  Lần đổi trạng thái gần nhất lấy bằng hàm DB `moc_doi_trang_thai`; số trên menu chỉ tải khách có thể được đếm (hẹn hôm nay,
+  trạng thái báo giá / hẹn đi đơn, có hợp đồng) — vài chục khách, không tải hết.
   Checklist tải xong tự đưa số sang App; App chỉ tự đếm lại khi chuyển trang và lần đếm trước đã quá 2 phút.
 - Trang lớn thì tách: file trang giữ state + tải dữ liệu, phần hiển thị vào thư mục con, phần tính toán vào `src/lib/`.
 - `src/components/ui.jsx` — Button, Input, Select, Modal, Badge… dùng chung.

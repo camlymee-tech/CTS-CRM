@@ -1,6 +1,7 @@
-import { layHet, loiDauTien } from '../lib/layHet'
+import { loiDauTien } from '../lib/layHet'
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { docNho, ghiNho } from '../lib/nhoTrang'
+import { taiKhach, xepTheoNgayHen } from '../lib/khoKhach'
 import { Phone, CalendarCheck, CircleCheck, BarChart3 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { layNhanSu } from '../lib/nhanSu'
@@ -47,7 +48,7 @@ export default function ChecklistPage({ currentProfile, onDoiViec }) {
     if (!daCoDuLieu.current) setLoading(true)
     setLoiTai(null)
     const [kqKhach, kqNhanSu, du] = await Promise.all([
-      layHet(() => supabase.from('customers').select('*').order('ngay_cham_soc_tiep_theo').order('id')),
+      taiKhach(currentProfile.id).then((kq) => ({ ...kq, data: kq.data && xepTheoNgayHen(kq.data) })),   // kho khách dùng chung: lần sau chỉ tải khách thay đổi
       layNhanSu(),
       taiDuLieuNhacViec(supabase),   // hợp đồng, đơn, báo cáo ADS, nhật ký đổi trạng thái — đủ dòng
     ])
