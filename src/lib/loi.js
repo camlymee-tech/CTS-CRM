@@ -15,6 +15,7 @@ export function loiDeHieu(e) {
   else if (ma === '23505' || /duplicate key/i.test(goc)) dich = 'Dữ liệu này đã có rồi (bị trùng).'
   else if (ma === '23503' || /foreign key/i.test(goc)) dich = 'Dữ liệu này đang được dùng ở nơi khác nên chưa xoá / sửa được.'
   else if (ma === '23502' || /null value in column/i.test(goc)) dich = 'Còn thiếu thông tin bắt buộc.'
+  else if (ma === '23514' || /violates check constraint/i.test(goc)) dich = 'Có thông tin không đúng giá trị cho phép (vd. nguồn không khớp phân loại khách), kiểm tra lại rồi lưu.'
   else if (/failed to fetch|networkerror|load failed|network request failed/i.test(goc)) dich = 'Mất kết nối mạng, kiểm tra Internet rồi thử lại.'
   else if (/jwt expired|invalid jwt|refresh token/i.test(goc)) dich = 'Phiên đăng nhập đã hết hạn, hãy tải lại trang và đăng nhập lại.'
   else if (/payload too large|maximum allowed size/i.test(goc)) dich = 'File quá lớn.'

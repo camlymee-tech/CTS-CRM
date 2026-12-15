@@ -2,16 +2,23 @@
 // + cảnh báo số điện thoại có nhiều hồ sơ. Trạng thái form nằm ở CustomerDetail để chuyển tab không mất chữ đang gõ.
 import { useEffect, useState } from 'react'
 import { supabase } from '../../supabaseClient'
-import { laLeader, locNhanSu } from '../../lib/quyen'
-import { tinhKemMien, KENH_NGUON_OPTIONS, labelOf } from '../../lib/constants'
+import { laAdmin, laLeader, locNhanSu, dsNguoiPhuTrach } from '../../lib/quyen'
+import { tinhKemMien, KENH_NGUON_OPTIONS, NGUON_MKT_OPTIONS, PHAN_LOAI_OPTIONS, DICH_VU_OPTIONS, LY_DO_BO_OPTIONS, phanLoaiCua, labelOf } from '../../lib/constants'
 import { kiemTraSdt } from '../../lib/sdt'
 import { homNayLocal } from '../../lib/ngay'
 import { Button, Select, Input, ChonTinh } from '../ui'
 
 // nhacNgay: bôi đỏ ô Chăm sóc tiếp theo (vừa tự điền +7 ngày khi chuyển sang báo giá / hẹn đi đơn)
 // coKenhNguon: database đã có cột Nguồn khách hàng (đã chạy migration 51)
-export default function TabThongTin({ customer, suaDuoc, formTT, setFormTT, onLuu, dangLuuTT, luuXongTT, loiTT, nhacNgay, coKenhNguon, currentProfile, profiles }) {
+// hienLyDoBo: đang chọn trạng thái "KH bỏ" → hiện ô Lý do bỏ + Ghi chú KH bỏ (SRS.3 CRM-18.01)
+export default function TabThongTin({ customer, suaDuoc, formTT, setFormTT, onLuu, dangLuuTT, luuXongTT, loiTT, nhacNgay, coKenhNguon, hienLyDoBo, currentProfile, profiles }) {
   const loiSdt = kiemTraSdt(formTT.sdt)
+  const mkt = formTT.phan_loai === 'marketing'
+  // Chỉ Quản trị đổi được phân loại sau khi tạo (quyết định Q01); đổi loại thì xoá nguồn của loại kia
+  const doiPhanLoai = (v) => setFormTT({ ...formTT, phan_loai: v, kenh_nguon: v === 'marketing' ? '' : formTT.kenh_nguon, nguon_mkt: v === 'marketing' ? formTT.nguon_mkt : '' })
+  const dsPhuTrach = dsNguoiPhuTrach(laLeader(currentProfile) ? locNhanSu(currentProfile, profiles) : profiles, formTT.sale_id)
+  const nguonDaLuu = phanLoaiCua(customer) === 'marketing'
+    ? labelOf(NGUON_MKT_OPTIONS, customer.nguon_mkt) : labelOf(KENH_NGUON_OPTIONS, customer.kenh_nguon)
   return (
     <>
       {customer.sdt && <HoSoTrung customer={customer} />}
@@ -20,13 +27,30 @@ export default function TabThongTin({ customer, suaDuoc, formTT, setFormTT, onLu
           <div className="grid grid-cols-2 gap-x-4 gap-y-3">
             <Input label="Tên khách hàng" value={formTT.ten_khach}
               onChange={(e) => setFormTT({ ...formTT, ten_khach: e.target.value })} />
-            {coKenhNguon && (
-              <Select label="Nguồn khách hàng" value={formTT.kenh_nguon}
+            <Select label="Phân loại" value={formTT.phan_loai} disabled={!laAdmin(currentProfile)}
+              title={laAdmin(currentProfile) ? 'Đổi phân loại sẽ ghi vào nhật ký' : 'Chỉ Quản trị đổi được phân loại'}
+              className={laAdmin(currentProfile) ? '' : 'cursor-not-allowed bg-slate-100 text-ink-600'}
+              onChange={(e) => doiPhanLoai(e.target.value)}>
+              {PHAN_LOAI_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </Select>
+            {mkt ? (
+              <Select label="Nguồn data MKT *" value={formTT.nguon_mkt}
+                onChange={(e) => setFormTT({ ...formTT, nguon_mkt: e.target.value })}>
+                <option value="">-- Chọn nguồn --</option>
+                {NGUON_MKT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </Select>
+            ) : coKenhNguon && (
+              <Select label="Nguồn tự tìm" value={formTT.kenh_nguon}
                 onChange={(e) => setFormTT({ ...formTT, kenh_nguon: e.target.value })}>
                 <option value="">-- Chọn nguồn --</option>
                 {KENH_NGUON_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </Select>
             )}
+            <Select label="Dịch vụ quan tâm" value={formTT.dich_vu?.[0] || ''}
+              onChange={(e) => setFormTT({ ...formTT, dich_vu: e.target.value ? [e.target.value] : [] })}>
+              <option value="">-- Chọn dịch vụ --</option>
+              {DICH_VU_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </Select>
             <Input label="Link Facebook" value={formTT.link_fb}
               onChange={(e) => setFormTT({ ...formTT, link_fb: e.target.value })} />
             <Input label="Link shop" value={formTT.link_shop}
@@ -44,7 +68,7 @@ export default function TabThongTin({ customer, suaDuoc, formTT, setFormTT, onLu
             <Select label="Sale phụ trách" value={formTT.sale_id}
               onChange={(e) => setFormTT({ ...formTT, sale_id: e.target.value })}>
               <option value="">-- Chưa gán --</option>
-              {(laLeader(currentProfile) ? locNhanSu(currentProfile, profiles) : profiles).map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
+              {dsPhuTrach.map((o) => <option key={o.id} value={o.id}>{o.nhan}</option>)}
             </Select>
             <div>
               {/* Lịch không cho chọn ngày đã qua. Khách cũ đang có ngày quá hạn: lấy ngày đó làm mốc, để form vẫn lưu được */}
@@ -55,6 +79,22 @@ export default function TabThongTin({ customer, suaDuoc, formTT, setFormTT, onLu
               {nhacNgay && <p className="mt-1 text-xs text-rose-600">Đã tự điền hôm nay + 7 ngày, có thể sửa. Bắt buộc với trạng thái này.</p>}
             </div>
           </div>
+
+          {hienLyDoBo && (
+            <div className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl border border-rose-200 bg-rose-50/60 p-3">
+              <Select label="Lý do bỏ *" value={formTT.ly_do_bo}
+                onChange={(e) => setFormTT({ ...formTT, ly_do_bo: e.target.value })}>
+                <option value="">-- Chọn lý do --</option>
+                {LY_DO_BO_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </Select>
+              <div className="col-span-2">
+                <label className="mb-1.5 block text-sm font-medium text-navy-900">Ghi chú KH bỏ *</label>
+                <textarea value={formTT.ghi_chu_bo} rows={3} placeholder="Ghi chú chi tiết lý do khách bỏ"
+                  onChange={(e) => setFormTT({ ...formTT, ghi_chu_bo: e.target.value })}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-coral-500" />
+              </div>
+            </div>
+          )}
 
           <div className="flex items-center gap-3">
             <Button type="submit" disabled={dangLuuTT || !!loiSdt}>
@@ -68,10 +108,15 @@ export default function TabThongTin({ customer, suaDuoc, formTT, setFormTT, onLu
         <div className="space-y-5">
           <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
             <Field label="Số điện thoại" value={customer.sdt} />
-            {coKenhNguon && <Field label="Nguồn khách hàng" value={customer.kenh_nguon ? labelOf(KENH_NGUON_OPTIONS, customer.kenh_nguon) : ''} />}
+            <Field label="Phân loại" value={labelOf(PHAN_LOAI_OPTIONS, phanLoaiCua(customer))} />
+            <Field label={phanLoaiCua(customer) === 'marketing' ? 'Nguồn data MKT' : 'Nguồn tự tìm'} value={nguonDaLuu} />
+            <Field label="Dịch vụ quan tâm" value={(customer.dich_vu || []).map((v) => labelOf(DICH_VU_OPTIONS, v)).join(', ')} />
             <Field label="Ngành hàng" value={customer.nganh_hang} />
             <Field label="Khu vực khách ở" value={tinhKemMien(customer.khu_vuc)} />
             <Field label="Chăm sóc tiếp theo" value={customer.ngay_cham_soc_tiep_theo} />
+            {(customer.ly_do_bo || customer.ghi_chu_bo) && (
+              <Field label="Lý do bỏ" value={[labelOf(LY_DO_BO_OPTIONS, customer.ly_do_bo), customer.ghi_chu_bo].filter(Boolean).join(': ')} />
+            )}
           </div>
         </div>
       )}
@@ -97,7 +142,8 @@ function HoSoTrung({ customer }) {
     return () => { huy = true }
   }, [customer.id, customer.sdt])
   if (ds.length < 2) return null
-  const hien = ds.filter((r) => r.xem_duoc || r.da_chot)
+  // Hồ sơ được xem, hoặc đã chốt mà vẫn được thấy thông tin (tài khoản Marketing không thấy thông tin khách Tự tìm)
+  const hien = ds.filter((r) => r.xem_duoc || (r.da_chot && r.trang_thai))
   const an = ds.length - hien.length
   const th = 'border border-amber-200 bg-amber-100/60 px-2 py-1.5 text-left font-medium text-amber-900'
   const td = 'border border-amber-200 px-2 py-1.5'

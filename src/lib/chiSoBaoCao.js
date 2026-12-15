@@ -101,25 +101,30 @@ export function tomTatKhach(ds, { nhomCua, csMoiNhat, homNay }) {
   }
 }
 
-// ===== Ma trận chốt đơn: Nguồn khách hàng × Vùng miền (SRS CRM-09) =====
+// ===== Ma trận chốt đơn: Nguồn khách hàng × Vùng miền (SRS CRM-09, SRS.3 CRM-20.02 / 23.01) =====
 // Chỉ khách CHỐT (nhóm G) có đủ nguồn và tỉnh xác định được miền; còn lại đếm vào "thieu".
-export function maTranChot(ds, nhomCua) {
-  const so = DS_MIEN.map(() => KENH_NGUON_OPTIONS.map(() => 0))
+// Mặc định: nguồn tự tìm (kenh_nguon). Ma trận Marketing: cot = NGUON_MKT_OPTIONS, truong = 'nguon_mkt'.
+export function maTranChot(ds, nhomCua, cot = KENH_NGUON_OPTIONS, truong = 'kenh_nguon') {
+  return demMaTran(ds.filter((c) => nhomCua.get(c.trang_thai_cham_soc) === 'G').map((c) => [c.khu_vuc, c[truong]]), cot)
+}
+
+// Đếm ma trận từ danh sách [tỉnh, nguồn, số khách] (không ghi số khách = 1 khách chốt)
+export function demMaTran(ds, cot) {
+  const so = DS_MIEN.map(() => cot.map(() => 0))
   let thieu = 0
-  for (const c of ds) {
-    if (nhomCua.get(c.trang_thai_cham_soc) !== 'G') continue
-    const i = DS_MIEN.indexOf(mienCua(c.khu_vuc))
-    const j = KENH_NGUON_OPTIONS.findIndex((o) => o.value === c.kenh_nguon)
-    if (i < 0 || j < 0) { thieu += 1; continue }
-    so[i][j] += 1
+  for (const [khuVuc, nguon, n = 1] of ds) {
+    const i = DS_MIEN.indexOf(mienCua(khuVuc))
+    const j = cot.findIndex((o) => o.value === nguon)
+    if (i < 0 || j < 0) { thieu += n; continue }
+    so[i][j] += n
   }
   const tongHang = so.map((r) => r.reduce((a, x) => a + x, 0))
-  const tongCot = KENH_NGUON_OPTIONS.map((_, j) => so.reduce((a, r) => a + r[j], 0))
-  return { so, tongHang, tongCot, tong: tongHang.reduce((a, x) => a + x, 0), thieu }
+  const tongCot = cot.map((_, j) => so.reduce((a, r) => a + r[j], 0))
+  return { so, tongHang, tongCot, tong: tongHang.reduce((a, x) => a + x, 0), thieu, cot }
 }
 
 // Bảng tỷ lệ của ma trận, tính bằng số nguyên "phần vạn" (1 = 0,01%) để không sai số khi cộng.
-// 11 ô đầu làm tròn bình thường; ô cuối (Miền Nam – Website) = 100% − tổng 11 ô (SRS H170).
+// 11 ô đầu làm tròn bình thường; ô cuối (Miền Nam – cột cuối: Website / Event) = 100% − tổng 11 ô (SRS H170).
 // Tổng hàng / cột cộng từ các ô đã hiển thị → tổng luôn đúng 100,00%. Không có khách → mọi ô 0%.
 // Trường hợp hiếm làm tròn khiến ô cuối bị âm: chia lại cả 12 ô theo phần dư lớn nhất (vẫn tổng 100%, không ô nào âm).
 export function tyLeMaTran({ so, tong }) {

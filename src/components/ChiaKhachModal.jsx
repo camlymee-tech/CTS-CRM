@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { Button, Modal } from './ui'
-import { tenVaiTro } from '../lib/quyen'
+import { tenVaiTro, laMarketing } from '../lib/quyen'
 import { loiDeHieu } from '../lib/loi'
 
 // Chia khách cho sale. Hai cách dùng:
@@ -17,7 +17,8 @@ export default function ChiaKhachModal({ mode, customers, daChon, profiles, onCl
     return saleNghi ? customers.filter((c) => c.sale_id === saleNghi) : []
   }, [mode, customers, daChon, saleNghi])
 
-  const nguoiNhan = profiles.filter((p) => p.id !== saleNghi)
+  // Không giao khách cho tài khoản Marketing (Marketing không phụ trách khách — SRS.3 CRM-17.04)
+  const nguoiNhan = profiles.filter((p) => p.id !== saleNghi && !laMarketing(p))
   const dem = (id) => customers.filter((c) => c.sale_id === id).length
   const toggle = (id) => setNhan((s) => { const m = new Set(s); if (m.has(id)) m.delete(id); else m.add(id); return m })
   const ids = [...nhan].filter((id) => id !== saleNghi)

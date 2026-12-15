@@ -92,7 +92,7 @@ export function kiemTraDong(rows, { profiles, trungSdt, tenMacDinh, maMacDinh, m
       link_shop: layCot(r, 'shop') || null,
       trang_thai_cham_soc: maMacDinh,
       sale_id: saleId,
-      loai_khach: 'moi', nguon_khach: 'tu_tim',
+      loai_khach: 'moi', nguon_khach: 'tu_tim', phan_loai: 'tu_tim',   // SRS.3: tải file chỉ áp dụng khách Tự tìm
     }
     if (nguon) payload.kenh_nguon = nguon   // không có nguồn thì không gửi cột (để trống, không tự gán)
     return {

@@ -8,7 +8,7 @@ import Sidebar from './components/Sidebar'
 import { demNhacViec, choDemLai } from './lib/nhacViec'
 import { loiDeHieu } from './lib/loi'
 import { useDanhMuc } from './lib/danhMuc'
-import { laAdmin, laQuanLy } from './lib/quyen'
+import { laAdmin, laQuanLy, laMarketing } from './lib/quyen'
 import { xoaHetNho } from './lib/nhoTrang'
 
 // Mỗi trang chỉ tải khi người dùng mở trang đó (lần đầu vào app nhẹ hơn)
@@ -132,7 +132,7 @@ export default function App() {
   //    không hiện số của người trước.
   const lanDem = useRef(null)   // { uid, luc }
   const loadViecCan = useCallback(async () => {
-    if (!profile?.id) return
+    if (!profile?.id || laMarketing(profile)) return   // Marketing không có Checklist (SRS.3 CRM-16.03)
     const uid = profile.id
     lanDem.current = { uid, luc: Date.now() }
     try {
@@ -205,11 +205,14 @@ export default function App() {
     )
   }
 
+  // Marketing không xem được Checklist hôm nay (SRS.3 CRM-16.03): mở link #/checklist cũng về trang Khách hàng
+  const trang = laMarketing(profile) && page === 'checklist' ? 'customers' : page
+
   return (
     <StatusProvider>
     <div className="flex min-h-screen bg-bg">
       <Sidebar
-        current={page}
+        current={trang}
         onNavigate={chuyenTrang}
         profile={profile}
         unreadCount={unread}
@@ -217,15 +220,15 @@ export default function App() {
         onChangePassword={() => setRecovering(true)}
       />
       <Suspense fallback={<DangTaiTrang />}>
-      {page === 'checklist' && <ChecklistPage currentProfile={profile} onDoiViec={nhanViecCan} />}
-      {page === 'customers' && <CustomerList currentProfile={profile} />}
-      {page === 'baocao' && <BaoCaoPage currentProfile={profile} />}
-      {page === 'team' && laQuanLy(profile) && <TeamPage currentProfile={profile} />}
-      {page === 'pricing' && <BaoGiaPage currentProfile={profile} />}
-      {page === 'daotao' && <DaoTaoPage currentProfile={profile} />}
-      {page === 'camnang' && <CamNangPage />}
-      {page === 'documents' && <DocumentsPage currentProfile={profile} />}
-      {page === 'notifications' && profile && (
+      {trang === 'checklist' && <ChecklistPage currentProfile={profile} onDoiViec={nhanViecCan} />}
+      {trang === 'customers' && <CustomerList currentProfile={profile} />}
+      {trang === 'baocao' && <BaoCaoPage currentProfile={profile} />}
+      {trang === 'team' && laQuanLy(profile) && <TeamPage currentProfile={profile} />}
+      {trang === 'pricing' && <BaoGiaPage currentProfile={profile} />}
+      {trang === 'daotao' && <DaoTaoPage currentProfile={profile} />}
+      {trang === 'camnang' && <CamNangPage />}
+      {trang === 'documents' && <DocumentsPage currentProfile={profile} />}
+      {trang === 'notifications' && profile && (
         <NotificationsPage currentProfile={profile} onRead={loadUnread} />
       )}
       </Suspense>

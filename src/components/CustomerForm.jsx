@@ -1,51 +1,44 @@
+// Form "Thêm khách hàng mới" (sửa khách làm ở tab Thông tin trong hồ sơ — CustomerDetail).
+// SRS.3: Phân loại (Marketing / Tự tìm theo vai trò), nguồn đổi theo loại, Dịch vụ quan tâm, Sale phụ trách bắt buộc.
 import { useEffect, useState } from 'react'
 import { TriangleAlert, Upload } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { Modal, Input, Select, Button, Badge, ChonTinh } from './ui'
 import { useTrangThai } from '../lib/StatusContext'
-import { KENH_NGUON_OPTIONS } from '../lib/constants'
+import { KENH_NGUON_OPTIONS, NGUON_MKT_OPTIONS, PHAN_LOAI_OPTIONS, DICH_VU_OPTIONS } from '../lib/constants'
 import { maChuaLienHe } from '../lib/nhacViec'
 import { homNayLocal } from '../lib/ngay'
 import { chuanSo, kiemTraSdt } from '../lib/sdt'
 import { loiDeHieu } from '../lib/loi'
 import { layNhanSu } from '../lib/nhanSu'
+import { laMarketing, dsNguoiPhuTrach } from '../lib/quyen'
 
-export default function CustomerForm({ customer, profiles, currentProfile, onClose, onSaved, onTaiFile }) {
-  const { options: TRANG_THAI, statuses, tenTrangThai, classTrangThai, maTaoDon } = useTrangThai()
+export default function CustomerForm({ profiles, currentProfile, onClose, onSaved, onTaiFile }) {
+  const { options: TRANG_THAI, statuses, tenTrangThai, classTrangThai } = useTrangThai()
   // Khách mới luôn bắt đầu ở "Chưa liên hệ", không cho chọn (SRS CRM-04.1) — mở khoá trong hồ sơ khi đã có cuộc gọi nghe máy
   const maMoi = maChuaLienHe(statuses)[0] || 'chua_lien_he'
-  const isEdit = !!customer
-  const trangThaiCu = customer?.trang_thai_cham_soc || null
+  // Phân loại theo vai trò người tạo (SRS.3 CRM-17.01): Marketing chỉ tạo khách Marketing, vai trò khác chỉ tạo Tự tìm
+  const mkt = laMarketing(currentProfile)
+  const phanLoai = mkt ? 'marketing' : 'tu_tim'
   const [form, setForm] = useState({
-    ten_khach: customer?.ten_khach || '',
-    khu_vuc: customer?.khu_vuc || '',
-    link_fb: customer?.link_fb || '',
-    link_shop: customer?.link_shop || '',
-    dia_chi: customer?.dia_chi || '',
-    mst: customer?.mst || '',
-    nguoi_dai_dien: customer?.nguoi_dai_dien || '',
-    chuc_vu: customer?.chuc_vu || '',
-    email: customer?.email || '',
-    sdt: customer?.sdt || '',
-    nen_tang: customer?.nen_tang || [],
-    dich_vu: customer?.dich_vu || [],
-    nganh_hang: customer?.nganh_hang || '',
-    loai_khach: customer?.loai_khach || 'moi',
-    nguon_khach: customer?.nguon_khach || 'tu_tim',
-    trang_thai_cham_soc: customer?.trang_thai_cham_soc || maMoi,
-    kenh_nguon: customer?.kenh_nguon || '',
-    sale_id: customer?.sale_id || currentProfile?.id || '',
-    ngay_cham_soc_tiep_theo: customer?.ngay_cham_soc_tiep_theo || '',
-    ghi_chu: customer?.ghi_chu || '',
-    van_de: customer?.van_de || '',
-    giai_phap: customer?.giai_phap || '',
-    goi_tu_van: customer?.goi_tu_van || '',
+    ten_khach: '',
+    khu_vuc: '',
+    link_fb: '',
+    link_shop: '',
+    sdt: '',
+    nganh_hang: '',
+    nguon: '',           // Nguồn data MKT (khách Marketing) hoặc Nguồn tự tìm (khách Tự tìm)
+    dich_vu: '',         // Dịch vụ quan tâm: Ký gửi / Order (bắt buộc, mặc định trống)
+    sale_id: '',         // Sale phụ trách: bắt buộc, mặc định trống
+    ngay_cham_soc_tiep_theo: '',
   })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [khachTrung, setKhachTrung] = useState(null)
   const [dangKiemTra, setDangKiemTra] = useState(false)
   const [saleList, setSaleList] = useState({})
+  const dsNguon = mkt ? NGUON_MKT_OPTIONS : KENH_NGUON_OPTIONS
+  const dsPhuTrach = dsNguoiPhuTrach(profiles, form.sale_id)
 
   const daChot = !!khachTrung?.daChot   // chỉ khách đã CHỐT mới chặn lưu
   const loiSdt = kiemTraSdt(form.sdt)
@@ -58,11 +51,12 @@ export default function CustomerForm({ customer, profiles, currentProfile, onClo
     setDangKiemTra(true)
     const t = setTimeout(async () => {
       const { data } = await supabase.rpc('tim_khach_theo_sdt', { p_sdt: form.sdt })
-      const ds = (data || []).filter((k) => k.id !== customer?.id)
+      const ds = data || []
       // Ưu tiên báo khách đã chốt; không thì lấy hồ sơ trùng đầu tiên
       const trung = ds.find((k) => k.da_chot) || ds[0] || null
-      // Gộp thông tin (nếu được phép xem) với cờ: đã chốt / có xem được hồ sơ không
-      setKhachTrung(trung ? { ...(trung.thong_tin || {}), id: trung.id, daChot: trung.da_chot, xemDuoc: trung.xem_duoc, soHoSo: ds.length } : null)
+      // Gộp thông tin (nếu được phép xem) với cờ: đã chốt / có xem được hồ sơ không / có thông tin không
+      // (tài khoản Marketing không được xem thông tin khách Tự tìm, kể cả khách đã chốt — chỉ biết là đã chốt)
+      setKhachTrung(trung ? { ...(trung.thong_tin || {}), id: trung.id, daChot: trung.da_chot, xemDuoc: trung.xem_duoc, coThongTin: !!trung.thong_tin, soHoSo: ds.length } : null)
       const sid = trung?.thong_tin?.sale_id
       if (sid && !saleList[sid]) {
         const { data: dsNhanSu } = await layNhanSu()
@@ -82,35 +76,32 @@ export default function CustomerForm({ customer, profiles, currentProfile, onClo
       return
     }
     if (loiSdt) { setError(loiSdt); return }
+    if (!form.nguon) { setError(mkt ? 'Vui lòng chọn Nguồn data MKT.' : 'Vui lòng chọn Nguồn tự tìm.'); return }
+    if (!form.dich_vu) { setError('Vui lòng chọn Dịch vụ quan tâm.'); return }
+    if (!form.sale_id) { setError('Vui lòng chọn Sale phụ trách.'); return }
+    if (form.ngay_cham_soc_tiep_theo && form.ngay_cham_soc_tiep_theo < homNayLocal()) {
+      setError('Ngày chăm sóc tiếp theo không được là ngày đã qua.'); return
+    }
     setSaving(true)
     setError('')
     const payload = {
-      ...form,
+      ten_khach: form.ten_khach.trim(),
       sdt: form.sdt ? chuanSo(form.sdt) : '',
+      nganh_hang: form.nganh_hang,
       khu_vuc: form.khu_vuc || null,
-      ngay_cham_soc_tiep_theo: form.ngay_cham_soc_tiep_theo || null,
-      van_de: form.van_de || null,
-      giai_phap: form.giai_phap || null,
-      goi_tu_van: form.goi_tu_van || null,
-      sale_id: form.sale_id || null,
       link_fb: form.link_fb || null,
       link_shop: form.link_shop || null,
-      dia_chi: form.dia_chi || null,
-      mst: form.mst || null,
-      nguoi_dai_dien: form.nguoi_dai_dien || null,
-      chuc_vu: form.chuc_vu || null,
-      email: form.email || null,
-      kenh_nguon: form.kenh_nguon || null,
+      ngay_cham_soc_tiep_theo: form.ngay_cham_soc_tiep_theo || null,
+      sale_id: form.sale_id,
+      trang_thai_cham_soc: maMoi,
+      loai_khach: 'moi',
+      phan_loai: phanLoai,
+      nguon_khach: mkt ? 'marketing' : 'tu_tim',   // cột cũ, giữ cho khớp phân loại
+      kenh_nguon: mkt ? null : form.nguon,
+      nguon_mkt: mkt ? form.nguon : null,
+      dich_vu: [form.dich_vu],
     }
-    if (!isEdit) payload.trang_thai_cham_soc = maMoi
-    // Chưa chạy migration 51 (chưa có cột kenh_nguon) mà không chọn nguồn → không gửi cột này, tránh lỗi lưu
-    if (!payload.kenh_nguon) delete payload.kenh_nguon
-    if (payload.ngay_cham_soc_tiep_theo && payload.ngay_cham_soc_tiep_theo < homNayLocal()) {
-      setSaving(false); setError('Ngày chăm sóc tiếp theo không được là ngày đã qua.'); return
-    }
-    const { data, error } = isEdit
-      ? await supabase.from('customers').update(payload).eq('id', customer.id).select().single()
-      : await supabase.from('customers').insert(payload).select().single()
+    const { error } = await supabase.from('customers').insert(payload).select().single()
     setSaving(false)
     if (error) {
       setError(error.message.includes('SDT_TRUNG')
@@ -118,23 +109,24 @@ export default function CustomerForm({ customer, profiles, currentProfile, onClo
         : loiDeHieu(error))
       return
     }
-
-    // Vừa chuyển sang "Đã ký hợp đồng" -> mời tạo đơn dịch vụ ngay
-    const vuaChotDon = maTaoDon.includes(form.trang_thai_cham_soc) && !maTaoDon.includes(trangThaiCu)
-    onSaved(vuaChotDon ? data : null)
+    onSaved(null)
   }
 
-  const chotDon = maTaoDon.includes(form.trang_thai_cham_soc) && !maTaoDon.includes(trangThaiCu)
+  const dat = (k) => (e) => setForm({ ...form, [k]: e.target?.value ?? e })
 
   return (
-    <Modal title={isEdit ? 'Sửa thông tin khách hàng' : 'Thêm khách hàng mới'} onClose={onClose} wide>
+    <Modal title="Thêm khách hàng mới" onClose={onClose} wide>
       <form onSubmit={handleSubmit} className="grid grid-cols-2 gap-4">
-        <Input label="Tên khách hàng *" required value={form.ten_khach}
-          onChange={(e) => setForm({ ...form, ten_khach: e.target.value })} />
-        <Select label="Nguồn khách hàng" value={form.kenh_nguon}
-          onChange={(e) => setForm({ ...form, kenh_nguon: e.target.value })}>
+        <Input label="Tên khách hàng *" required value={form.ten_khach} onChange={dat('ten_khach')} />
+        <Select label="Phân loại *" value={phanLoai} disabled
+          title={mkt ? 'Tài khoản Marketing chỉ tạo được khách Marketing' : 'Chỉ tài khoản Marketing mới tạo được khách Marketing'}
+          className="cursor-not-allowed bg-slate-100 text-ink-600">
+          {PHAN_LOAI_OPTIONS.map((o) => <option key={o.value} value={o.value} disabled={o.value !== phanLoai}>{o.label}</option>)}
+        </Select>
+
+        <Select label={mkt ? 'Nguồn data MKT *' : 'Nguồn tự tìm *'} value={form.nguon} onChange={dat('nguon')}>
           <option value="">-- Chọn nguồn --</option>
-          {KENH_NGUON_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          {dsNguon.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </Select>
         <div>
           <Input label="Số điện thoại" value={form.sdt}
@@ -143,17 +135,30 @@ export default function CustomerForm({ customer, profiles, currentProfile, onClo
           {loiSdt ? <p className="mt-1 text-xs text-rose-600">{loiSdt}</p>
             : dangKiemTra && <p className="mt-1 text-xs text-ink-400">Đang kiểm tra trùng...</p>}
         </div>
-        <Input label="Ngành hàng" value={form.nganh_hang}
-          onChange={(e) => setForm({ ...form, nganh_hang: e.target.value })}
-          placeholder="Thời trang, mỹ phẩm..." />
+
+        <Input label="Ngành hàng" value={form.nganh_hang} onChange={dat('nganh_hang')} placeholder="Thời trang, mỹ phẩm..." />
+        <Select label="Dịch vụ quan tâm *" value={form.dich_vu} onChange={dat('dich_vu')}>
+          <option value="">-- Chọn dịch vụ --</option>
+          {DICH_VU_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </Select>
+
         <ChonTinh label="Khu vực khách ở (tỉnh / thành)" value={form.khu_vuc}
           onChange={(v) => setForm({ ...form, khu_vuc: v })} />
-        <Input label="Link Facebook cá nhân" value={form.link_fb}
-          onChange={(e) => setForm({ ...form, link_fb: e.target.value })}
-          placeholder="https://facebook.com/..." />
-        <Input label="Link shop" value={form.link_shop}
-          onChange={(e) => setForm({ ...form, link_shop: e.target.value })}
-          placeholder="https://shopee.vn/... hoặc TikTok Shop" />
+        <Select label="Trạng thái chăm sóc" value={maMoi} disabled
+          title='Khách mới luôn là "Chưa liên hệ". Đổi được trong hồ sơ khách sau khi có cuộc gọi nghe máy.'
+          className="cursor-not-allowed bg-slate-100 text-ink-600">
+          {TRANG_THAI.map((o) => <option key={o.ma} value={o.ma}>{o.ten}</option>)}
+        </Select>
+
+        <Input label="Link Facebook" value={form.link_fb} onChange={dat('link_fb')} placeholder="https://facebook.com/..." />
+        <Input label="Link shop" value={form.link_shop} onChange={dat('link_shop')} placeholder="https://shopee.vn/... hoặc TikTok Shop" />
+
+        <Select label="Sale phụ trách *" value={form.sale_id} onChange={dat('sale_id')}>
+          <option value="">-- Chọn người phụ trách --</option>
+          {dsPhuTrach.map((o) => <option key={o.id} value={o.id}>{o.nhan}</option>)}
+        </Select>
+        <Input label="Ngày chăm sóc tiếp theo" type="date" min={homNayLocal()} value={form.ngay_cham_soc_tiep_theo}
+          onChange={dat('ngay_cham_soc_tiep_theo')} />
 
         {khachTrung && (
           <div className={`col-span-2 rounded-xl border p-4 ${daChot ? 'border-rose-300 bg-rose-50' : 'border-amber-300 bg-amber-50'}`}>
@@ -161,11 +166,13 @@ export default function CustomerForm({ customer, profiles, currentProfile, onClo
               <TriangleAlert size={16} />
               <p className="text-sm font-semibold">
                 {daChot
-                  ? `⚠ Khách hàng này ĐÃ CHỐT rồi — của ${saleList[khachTrung.sale_id] || 'sale khác'} (${tenTrangThai(khachTrung.trang_thai_cham_soc)})`
+                  ? khachTrung.coThongTin
+                    ? `⚠ Khách hàng này ĐÃ CHỐT rồi — của ${saleList[khachTrung.sale_id] || 'sale khác'} (${tenTrangThai(khachTrung.trang_thai_cham_soc)})`
+                    : '⚠ Số điện thoại này thuộc về một khách ĐÃ CHỐT'
                   : 'Số điện thoại này đã có trong hệ thống (trùng data), bạn vẫn lưu được'}
               </p>
             </div>
-            {(daChot || khachTrung.xemDuoc) ? (
+            {khachTrung.coThongTin ? (
               <div className="mt-3 rounded-lg bg-white/70 p-3">
                 <div className="flex items-start justify-between gap-3">
                   <div>
@@ -188,30 +195,9 @@ export default function CustomerForm({ customer, profiles, currentProfile, onClo
             <p className={`mt-3 text-xs ${daChot ? 'text-rose-700' : 'text-amber-800'}`}>
               {daChot
                 ? 'Khách đã chốt nên không thể tạo trùng số. Hãy dùng số khác hoặc liên hệ quản lý.'
-                : 'Bạn vẫn có thể lưu. Hồ sơ của bạn tách riêng, chỉ bạn, leader trong team và admin xem được.'}
+                : 'Bạn vẫn có thể lưu. Hồ sơ của bạn tách riêng, chỉ người phụ trách, quản lý và quản trị xem được.'}
             </p>
           </div>
-        )}
-
-        <Select label="Trạng thái chăm sóc" value={form.trang_thai_cham_soc} disabled={!isEdit}
-          title={isEdit ? '' : 'Khách mới luôn là "Chưa liên hệ". Đổi được trong hồ sơ khách sau khi có cuộc gọi nghe máy.'}
-          className={isEdit ? '' : 'cursor-not-allowed bg-slate-100 text-ink-600'}
-          onChange={(e) => setForm({ ...form, trang_thai_cham_soc: e.target.value })}>
-          {TRANG_THAI.map((o) => <option key={o.ma} value={o.ma}>{o.ten}</option>)}
-        </Select>
-        <Select label="Sale phụ trách" value={form.sale_id}
-          onChange={(e) => setForm({ ...form, sale_id: e.target.value })}>
-          <option value="">-- Chưa gán --</option>
-          {profiles.map((p) => <option key={p.id} value={p.id}>{p.full_name || p.id}</option>)}
-        </Select>
-
-        <Input label="Ngày chăm sóc tiếp theo" type="date" min={homNayLocal()} value={form.ngay_cham_soc_tiep_theo || ''}
-          onChange={(e) => setForm({ ...form, ngay_cham_soc_tiep_theo: e.target.value })} />
-
-        {chotDon && (
-          <p className="col-span-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
-            Sau khi lưu, app sẽ mở form tạo đơn dịch vụ để bạn chọn dịch vụ khách mua và nhập giá trị đơn.
-          </p>
         )}
 
         {error && <p className="col-span-2 text-sm text-rose-600">{error}</p>}
@@ -223,13 +209,15 @@ export default function CustomerForm({ customer, profiles, currentProfile, onClo
           </Button>
         </div>
 
-        {!isEdit && onTaiFile && (
+        {onTaiFile && (
           <div className="col-span-2 mt-1 flex items-center justify-between gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3">
             <div>
               <p className="text-sm font-medium text-navy-900">Có nhiều khách?</p>
               <p className="text-xs text-ink-600">Thêm nhiều khách cùng lúc từ file Excel hoặc CSV</p>
+              <p className="text-xs text-ink-400">(Hiện tại chỉ áp dụng đối với KH tự tìm)</p>
             </div>
-            <Button type="button" variant="secondary" onClick={onTaiFile}>
+            <Button type="button" variant="secondary" onClick={onTaiFile} disabled={mkt}
+              title={mkt ? 'Tài khoản Marketing không tải file khách được' : undefined}>
               <Upload size={16} /> Tải file lên
             </Button>
           </div>

@@ -3,7 +3,7 @@ import { UserPlus, Lock, Unlock, Pencil, Link2, Trash2, Building2, X, KeyRound, 
 import { supabase } from '../supabaseClient'
 import { quenNhanSu, ganPhongQuanLy } from '../lib/nhanSu'
 import { Button, Input, Select, Badge, Modal } from './ui'
-import { laAdmin, laLeader, laQuanLy, laSale, tenVaiTro, nhanSuXemDuoc, phongCuaNguoi } from '../lib/quyen'
+import { laAdmin, laLeader, laMarketing, laQuanLy, laSale, tenVaiTro, nhanSuXemDuoc, phongCuaNguoi } from '../lib/quyen'
 import { loiDeHieu } from '../lib/loi'
 
 const EMPTY = {
@@ -77,7 +77,8 @@ export default function TeamPage({ currentProfile }) {
       )
       if (!ok) return
     }
-    const { error } = await supabase.from('profiles').update({ role: newRole }).eq('id', p.id)
+    // Marketing không thuộc phòng ban (SRS.3 CRM-16.01) → bỏ phòng đang ghi
+    const { error } = await supabase.from('profiles').update(newRole === 'marketing' ? { role: newRole, phong_ban: null } : { role: newRole }).eq('id', p.id)
     if (error) { setMessage('Lỗi: ' + loiDeHieu(error)); return }
     // Thành leader: phòng đang ghi trên hồ sơ là phòng quản lý đầu tiên · thôi làm leader: bỏ danh sách phòng quản lý
     if (newRole === 'leader' || laLeader(p)) {
@@ -165,7 +166,7 @@ export default function TeamPage({ currentProfile }) {
                   <td className="border border-slate-200 px-5 py-3 text-ink-600">
                     {laLeader(p) && phongCuaNguoi(p).length
                       ? <><span className="text-xs text-ink-400">Quản lý: </span>{phongCuaNguoi(p).join(', ')}</>
-                      : p.phong_ban || <span className="text-amber-600">Chưa có</span>}
+                      : p.phong_ban || (laMarketing(p) ? <span className="text-ink-400">Không cần</span> : <span className="text-amber-600">Chưa có</span>)}
                   </td>
                   <td className="border border-slate-200 px-5 py-3 text-ink-600">{p.ma_sale || '—'}</td>
                   <td className="border border-slate-200 px-5 py-3">
@@ -184,6 +185,7 @@ export default function TeamPage({ currentProfile }) {
                         <option value="sale">Sale</option>
                         <option value="leader">Leader</option>
                         <option value="admin">Quản trị</option>
+                        <option value="marketing">Marketing</option>
                       </Select>
                     ) : <span className="text-ink-600">{tenVaiTro(p.role)}</span>}
                   </td>
@@ -429,7 +431,7 @@ function CreateAccountForm({ me, dsPhongBan, onClose, onCreated }) {
   const laLeaderMoi = !leader && form.role === 'leader'
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const canPhongBan = form.role !== 'admin'
+  const canPhongBan = form.role !== 'admin' && form.role !== 'marketing'   // quản trị, marketing: không cần phòng ban
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -481,6 +483,7 @@ function CreateAccountForm({ me, dsPhongBan, onClose, onCreated }) {
               <option value="sale">Sale — chỉ thấy khách của mình</option>
               <option value="leader">Leader — thấy toàn bộ team (phòng ban) của mình, tạo tài khoản sale cho team</option>
               <option value="admin">Quản trị — thấy toàn bộ công ty</option>
+              <option value="marketing">Marketing — chỉ thấy khách Marketing, không cần phòng ban</option>
             </Select>
           </div>
         )}
@@ -518,7 +521,7 @@ function EditProfileForm({ profile, isMe, me, dsPhongBan, onClose, onSaved }) {
   })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const canPhongBan = form.role !== 'admin'
+  const canPhongBan = form.role !== 'admin' && form.role !== 'marketing'   // quản trị, marketing: không cần phòng ban
   const laLeaderSua = !leader && form.role === 'leader'   // quản trị đang sửa một leader: chọn nhiều phòng quản lý
 
   async function handleSubmit(e) {
@@ -576,6 +579,7 @@ function EditProfileForm({ profile, isMe, me, dsPhongBan, onClose, onSaved }) {
               <option value="sale">Sale — chỉ thấy khách của mình</option>
               <option value="leader">Leader — thấy toàn bộ team (các phòng ban) mình quản lý</option>
               <option value="admin">Quản trị — thấy toàn bộ công ty</option>
+              <option value="marketing">Marketing — chỉ thấy khách Marketing, không cần phòng ban</option>
             </Select>
             {isMe && form.role !== 'admin' && laAdmin(profile) && (
               <p className="mt-1 text-xs text-orange-600">

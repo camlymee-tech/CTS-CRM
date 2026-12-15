@@ -1,10 +1,10 @@
 import { Users, LogOut, UserCog, KeyRound, BookOpen, Bell, PieChart, ListChecks, Calculator, GraduationCap } from 'lucide-react'
 import { supabase } from '../supabaseClient'
-import { laQuanLy, tenVaiTro } from '../lib/quyen'
+import { laQuanLy, laMarketing, tenVaiTro } from '../lib/quyen'
 import logoCts from '../assets/cts-logo-trang.png'
 
 const NAV = [
-  { key: 'checklist', label: 'Checklist hôm nay', icon: ListChecks, ready: true },
+  { key: 'checklist', label: 'Checklist hôm nay', icon: ListChecks, ready: true, anMarketing: true },
   { key: 'customers', label: 'Khách hàng', icon: Users, ready: true },
   { key: 'baocao', label: 'Báo cáo', icon: PieChart, ready: true },
   { key: 'pricing', label: 'Tính giá bán', icon: Calculator, ready: true },
@@ -23,7 +23,7 @@ export default function Sidebar({ current, onNavigate, profile, onChangePassword
       </div>
 
       <nav className="flex-1 space-y-1 px-3">
-        {NAV.filter((item) => !item.adminOnly || laQuanLy(profile)).map((item) => {
+        {NAV.filter((item) => (!item.adminOnly || laQuanLy(profile)) && !(item.anMarketing && laMarketing(profile))).map((item) => {
           const Icon = item.icon
           const active = current === item.key
           const showBadge = item.key === 'notifications' && unreadCount > 0
