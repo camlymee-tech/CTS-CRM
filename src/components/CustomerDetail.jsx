@@ -5,14 +5,14 @@ import { X, Phone, Plus, Link2, Store, HandHeart } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { layNhanSu } from '../lib/nhanSu'
 import { loiDeHieu } from '../lib/loi'
-import { laAdmin, laLeader, laMarketing, laQuanLy, nhanSuXemDuoc } from '../lib/quyen'
+import { laAdmin, laLeader, laMarketing, nhanSuXemDuoc } from '../lib/quyen'
 import { Button, Select, Badge } from './ui'
 import { useTrangThai } from '../lib/StatusContext'
 import OrderForm from './OrderForm'
 import DanhSachBaoGia from './DanhSachBaoGia'
 import { BaoGiaEditor } from './BaoGiaPage'
 import { goiQuaCallio } from '../lib/callioExtension'
-import { ngayLocal, homNayLocal, congNgay } from '../lib/ngay'
+import { homNayLocal, congNgay, gioPhutGiay } from '../lib/ngay'
 import { maChuaLienHe, maCanGoiLai, maKhBo } from '../lib/nhacViec'
 import { chuanSo, kiemTraSdt } from '../lib/sdt'
 import { formatVnd, PHAN_LOAI_OPTIONS, phanLoaiCua, classOf, labelOf } from '../lib/constants'
@@ -145,12 +145,12 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
   const maHen = maCanGoiLai(statuses)   // "KH đã gửi báo giá", "KH hẹn đi đơn": bắt buộc ngày Chăm sóc tiếp theo
   const maBo = maKhBo(statuses)          // "KH bỏ": bắt buộc Lý do bỏ + Ghi chú (SRS.3 CRM-18.01)
   const dangChonBo = maBo.includes(formTT.trang_thai_cham_soc)
-  // Khách đang "Chưa liên hệ" chỉ đổi được trạng thái khi Callio có cuộc gọi nghe máy; quản lý được mở khoá tay.
+  // Khách Tự tìm đang "Chưa liên hệ" chỉ đổi được trạng thái khi Callio có cuộc gọi nghe máy;
+  // không ai mở khoá tay được (bỏ nút "Mở khoá" của leader / quản trị — 16/12/2026).
   // Khách Marketing không khoá: sale được tự do đổi trạng thái khách MKT được phân (thống nhất 16/12/2026).
   const coNgheMay = (cuocGoi || []).some((c) => c.trang_thai === 'nghe_may')
-  const [moKhoaTay, setMoKhoaTay] = useState(false)
   const khoaTrangThai = phanLoaiCua(customer) !== 'marketing'
-    && maChua.includes(customer.trang_thai_cham_soc) && !coNgheMay && !moKhoaTay
+    && maChua.includes(customer.trang_thai_cham_soc) && !coNgheMay
   const lyDoKhoa = dangTaiGoi || cuocGoi === null ? 'Đang kiểm tra cuộc gọi trên Callio…'
     : loiGoi ? 'Chưa kiểm tra được cuộc gọi trên Callio nên chưa đổi được trạng thái.'
       : 'Khách chưa có cuộc gọi nghe máy (Callio) nên chưa đổi được trạng thái.'
@@ -231,7 +231,6 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
     setLuuXongTT('Đã lưu')
     setTimeout(() => setLuuXongTT(''), 1500)
     if (patch.trang_thai_cham_soc && patch.trang_thai_cham_soc !== truoc) {
-      setMoKhoaTay(false)
       load()   // tải lại nhật ký (có dòng đổi trạng thái mới)
       // Vừa chuyển sang Chốt hợp đồng -> mở form tạo đơn dịch vụ ngay tại đây
       if (maTaoDon.includes(patch.trang_thai_cham_soc) && !maTaoDon.includes(truoc)) setDonMoi(true)
@@ -322,9 +321,6 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
                 {khoaTrangThai && (
                   <p className="mt-1 text-xs text-ink-400">
                     {lyDoKhoa}
-                    {laQuanLy(currentProfile) && (
-                      <button type="button" onClick={() => setMoKhoaTay(true)} className="ml-1 font-medium text-sky-700 hover:underline">Mở khoá</button>
-                    )}
                   </p>
                 )}
                 {doiTrangThaiChoLuu && (
@@ -352,7 +348,7 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
           </div>
 
           <div className="mt-3 space-y-2 text-sm">
-            <Field label="Ngày tạo" value={ngayLocal(customer.created_at)} />
+            <Field label="Ngày tạo" value={gioPhutGiay(customer.created_at)} />
           </div>
 
           {chung && !cuaMinh && (

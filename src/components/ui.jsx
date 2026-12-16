@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { X } from 'lucide-react'
 import { loiDeHieu } from '../lib/loi'
 import { TINH_THANH, tinhKemMien } from '../lib/constants'
+import { boDau } from '../lib/nhacViec'
 
 export function Button({ variant = 'primary', className = '', children, ...props }) {
   const base = 'inline-flex items-center justify-center gap-2 rounded-xl text-sm font-medium px-4 py-2.5 transition disabled:opacity-50 disabled:cursor-not-allowed'
@@ -53,6 +54,54 @@ export function Select({ label, className = '', children, ...props }) {
         {children}
       </select>
     </label>
+  )
+}
+
+// Ô chọn có ô gõ để tìm (vd. Sale phụ trách): gõ tên, không cần dấu, danh sách lọc ngay; ↑ ↓ Enter để chọn, Esc để thôi.
+// options = [{ value, label }]. trong = chữ của dòng "để trống" (vd. '-- Chưa gán --'); không truyền thì không có dòng đó.
+export function ChonTimKiem({ label, value, onChange, options = [], trong, placeholder = 'Gõ tên để tìm…', disabled = false, className = '' }) {
+  const id = useId()
+  const [mo, setMo] = useState(false)
+  const [tu, setTu] = useState('')
+  const [chiSo, setChiSo] = useState(0)
+  const dangChon = options.find((o) => o.value === value)
+  const khoa = boDau(tu)
+  const ds = [
+    ...(trong && !khoa ? [{ value: '', label: trong }] : []),
+    ...(khoa ? options.filter((o) => boDau(o.label).includes(khoa)) : options),
+  ]
+  const chon = (o) => { onChange(o.value); setMo(false); setTu('') }
+  function bamPhim(e) {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setMo(true); setChiSo((i) => Math.min(i + 1, ds.length - 1)) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setChiSo((i) => Math.max(i - 1, 0)) }
+    else if (e.key === 'Enter' && mo) { e.preventDefault(); if (ds[chiSo]) chon(ds[chiSo]) }
+    else if (e.key === 'Escape' && mo) { e.preventDefault(); e.stopPropagation(); setMo(false); setTu('') }
+  }
+  return (
+    <div className="relative flex flex-col gap-1.5 text-sm">
+      {label && <label htmlFor={id} className="font-medium text-navy-900">{label}</label>}
+      <input id={id} type="text" role="combobox" aria-expanded={mo} aria-controls={`${id}-ds`} aria-autocomplete="list"
+        autoComplete="off" disabled={disabled}
+        value={mo ? tu : (dangChon?.label || '')}
+        placeholder={mo ? (dangChon?.label || placeholder) : (trong || placeholder)}
+        onFocus={() => { setMo(true); setTu(''); setChiSo(0) }}
+        onBlur={() => { setMo(false); setTu('') }}
+        onChange={(e) => { setTu(e.target.value); setChiSo(0); setMo(true) }}
+        onKeyDown={bamPhim}
+        className={`rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-coral-500 focus:ring-2 focus:ring-coral-500/15 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-ink-500 ${className}`} />
+      {mo && (
+        <ul id={`${id}-ds`} role="listbox" className="absolute left-0 right-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+          {ds.length ? ds.map((o, i) => (
+            <li key={o.value || '__trong'} role="option" aria-selected={o.value === value}
+              onMouseDown={(e) => { e.preventDefault(); chon(o) }}
+              onMouseEnter={() => setChiSo(i)}
+              className={`cursor-pointer px-3 py-2 ${i === chiSo ? 'bg-coral-50' : ''} ${o.value === value ? 'font-semibold text-navy-900' : 'text-ink-600'}`}>
+              {o.label}
+            </li>
+          )) : <li className="px-3 py-2 text-ink-400">Không tìm thấy</li>}
+        </ul>
+      )}
+    </div>
   )
 }
 

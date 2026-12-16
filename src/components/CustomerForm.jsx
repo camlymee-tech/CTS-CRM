@@ -1,9 +1,10 @@
 // Form "Thêm khách hàng mới" (sửa khách làm ở tab Thông tin trong hồ sơ — CustomerDetail).
-// SRS.3: Phân loại (Marketing / Tự tìm theo vai trò), nguồn đổi theo loại, Dịch vụ quan tâm, Sale phụ trách bắt buộc.
+// SRS.3: Phân loại (Marketing / Tự tìm theo vai trò), nguồn đổi theo loại, Sale phụ trách bắt buộc.
+// Dịch vụ quan tâm không bắt buộc (16/12/2026).
 import { useEffect, useState } from 'react'
 import { TriangleAlert, Upload } from 'lucide-react'
 import { supabase } from '../supabaseClient'
-import { Modal, Input, Select, Button, Badge, ChonTinh } from './ui'
+import { Modal, Input, Select, Button, Badge, ChonTinh, ChonTimKiem } from './ui'
 import { useTrangThai } from '../lib/StatusContext'
 import { KENH_NGUON_OPTIONS, NGUON_MKT_OPTIONS, PHAN_LOAI_OPTIONS, DICH_VU_OPTIONS } from '../lib/constants'
 import { maChuaLienHe } from '../lib/nhacViec'
@@ -31,7 +32,7 @@ export default function CustomerForm({ profiles, currentProfile, onClose, onSave
     sdt: '',
     nganh_hang: '',
     nguon: '',           // Nguồn data MKT (khách Marketing) hoặc Nguồn tự tìm (khách Tự tìm)
-    dich_vu: '',         // Dịch vụ quan tâm: Ký gửi / Order (bắt buộc, mặc định trống)
+    dich_vu: '',         // Dịch vụ quan tâm: Ký gửi / Order (không bắt buộc, mặc định trống)
     sale_id: sale ? currentProfile.id : '',   // Sale phụ trách: bắt buộc, mặc định trống (sale: chính mình)
     ngay_cham_soc_tiep_theo: '',
   })
@@ -82,7 +83,6 @@ export default function CustomerForm({ profiles, currentProfile, onClose, onSave
     }
     if (loiSdt) { setError(loiSdt); return }
     if (!form.nguon) { setError(mkt ? 'Vui lòng chọn Nguồn data MKT.' : 'Vui lòng chọn Nguồn tự tìm.'); return }
-    if (!form.dich_vu) { setError('Vui lòng chọn Dịch vụ quan tâm.'); return }
     if (!form.sale_id) { setError('Vui lòng chọn Sale phụ trách.'); return }
     if (form.ngay_cham_soc_tiep_theo && form.ngay_cham_soc_tiep_theo < homNayLocal()) {
       setError('Ngày chăm sóc tiếp theo không được là ngày đã qua.'); return
@@ -104,7 +104,7 @@ export default function CustomerForm({ profiles, currentProfile, onClose, onSave
       nguon_khach: mkt ? 'marketing' : 'tu_tim',   // cột cũ, giữ cho khớp phân loại
       kenh_nguon: mkt ? null : form.nguon,
       nguon_mkt: mkt ? form.nguon : null,
-      dich_vu: [form.dich_vu],
+      dich_vu: form.dich_vu ? [form.dich_vu] : [],
     }
     const { error } = await supabase.from('customers').insert(payload).select().single()
     setSaving(false)
@@ -142,7 +142,7 @@ export default function CustomerForm({ profiles, currentProfile, onClose, onSave
         </div>
 
         <Input label="Ngành hàng" value={form.nganh_hang} onChange={dat('nganh_hang')} placeholder="Thời trang, mỹ phẩm..." />
-        <Select label="Dịch vụ quan tâm *" value={form.dich_vu} onChange={dat('dich_vu')}>
+        <Select label="Dịch vụ quan tâm" value={form.dich_vu} onChange={dat('dich_vu')}>
           <option value="">-- Chọn dịch vụ --</option>
           {DICH_VU_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </Select>
@@ -158,10 +158,9 @@ export default function CustomerForm({ profiles, currentProfile, onClose, onSave
         <Input label="Link Facebook" value={form.link_fb} onChange={dat('link_fb')} placeholder="https://facebook.com/..." />
         <Input label="Link shop" value={form.link_shop} onChange={dat('link_shop')} placeholder="https://shopee.vn/... hoặc TikTok Shop" />
 
-        <Select label="Sale phụ trách *" value={form.sale_id} onChange={dat('sale_id')} disabled={sale}>
-          <option value="">-- Chọn người phụ trách --</option>
-          {dsPhuTrach.map((o) => <option key={o.id} value={o.id}>{o.nhan}</option>)}
-        </Select>
+        <ChonTimKiem label="Sale phụ trách *" value={form.sale_id} disabled={sale}
+          onChange={(v) => setForm((f) => ({ ...f, sale_id: v }))}
+          options={dsPhuTrach.map((o) => ({ value: o.id, label: o.nhan }))} placeholder="Gõ tên để tìm người phụ trách…" />
         <Input label="Ngày chăm sóc tiếp theo" type="date" min={homNayLocal()} value={form.ngay_cham_soc_tiep_theo}
           onChange={dat('ngay_cham_soc_tiep_theo')} />
 
