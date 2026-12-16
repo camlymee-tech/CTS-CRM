@@ -6,7 +6,7 @@
 //     được xem mà bản thân khách không đổi gì (vd. thành khách chung, leader được giao thêm phòng).
 // Kết quả luôn giống hệt tải hết. Trước đây mỗi lần mở trang tải lại toàn bộ (~9.000 khách ≈ 1 MB), giờ thường vài chục KB.
 import { supabase } from '../supabaseClient'
-import { layHet } from './layHet'
+import { layHet, layHetSongSong } from './layHet'
 import { docNho, ghiNho } from './nhoTrang'
 
 // Lùi mốc 5 phút cho chắc: updated_at là giờ BẮT ĐẦU lệnh ghi, lệnh đang chạy dở lúc tải có thể mang giờ sớm hơn mốc
@@ -28,11 +28,14 @@ export const xepTheoNgayHen = (ds) => ds.sort((a, b) => {
 })
 
 async function taiHet(uid) {
-  // Xếp theo ngày tạo khi tải (khách nhập cùng đợt nằm cạnh nhau → nén tốt hơn xếp theo mã ngẫu nhiên ~1/3), rồi xếp lại theo mã
-  const kq = await layHet(() => supabase.from('customers').select('*').order('created_at', { ascending: false }).order('id'))
+  // Xếp theo ngày tạo khi tải (khách nhập cùng đợt nằm cạnh nhau → nén tốt hơn xếp theo mã ngẫu nhiên ~1/3), rồi xếp lại theo mã.
+  // Tải 4 lượt cùng lúc: quản trị xem hết ~15.600 khách (12/2026) = 16 lượt, tải nối nhau mất ~6 giây.
+  const kq = await layHetSongSong(() => supabase.from('customers').select('*').order('created_at', { ascending: false }).order('id'))
   if (kq.error) return kq
-  ghiNho('kho-khach', uid, { theoId: new Map(kq.data.map((c) => [c.id, c])), moc: mocLonNhat(kq.data) })
-  return { data: [...kq.data].sort(theoMa), error: null }
+  // Gom theo mã: có người thêm / xoá khách đúng lúc đang tải thì các lượt có thể lệch nhau 1 dòng → không để trùng khách
+  const theoId = new Map(kq.data.map((c) => [c.id, c]))
+  ghiNho('kho-khach', uid, { theoId, moc: mocLonNhat(kq.data) })
+  return { data: [...theoId.values()].sort(theoMa), error: null }
 }
 
 // Mã băm SHA-256 của các mã khách (xếp theo mã, nối bằng dấu phẩy) — giống hàm database van_tay_khach (migration 56)
