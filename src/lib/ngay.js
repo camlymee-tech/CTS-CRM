@@ -26,6 +26,14 @@ export function gioNgay(ts) {
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+// Mốc thời gian -> 'DD/MM/YYYY HH:mm:ss' theo giờ máy (vd. ngày tạo khách)
+export function gioPhutGiay(ts) {
+  if (!ts) return ''
+  const d = new Date(ts)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${gioNgay(d)}:${pad(d.getSeconds())}`
+}
+
 // 'YYYY-MM-DD' -> 'DD/MM/YYYY' (rỗng nếu không có ngày)
 export const dinhDangNgay = (s) => (s ? String(s).slice(0, 10).split('-').reverse().join('/') : '')
 

@@ -35,7 +35,7 @@ không tự ý refactor lớn. Mọi chữ hiện cho người dùng viết bằ
 - Không có Supabase CLI. Migration là file `supabase/migration_NN_ten.sql`, chạy trong SQL Editor. Từ 14/12 có **Supabase MCP**
   (`.mcp.json`, chỉ nối dự án CTS CRM `blfwakdshhevprrbmwuk`): Claude chạy được SQL — đọc thì tự làm, **ghi / đổi DB thật thì hỏi
   người dùng trước**; vẫn phải lưu file migration vào repo.
-- Đổi database = tạo file migration **số tiếp theo** (hiện mới nhất là 59; `git pull` trước khi đặt số — người khác cũng thêm migration), viết sao cho **chạy lại nhiều lần vẫn an toàn**
+- Đổi database = tạo file migration **số tiếp theo** (hiện mới nhất là 60; `git pull` trước khi đặt số — người khác cũng thêm migration), viết sao cho **chạy lại nhiều lần vẫn an toàn**
   (`create … if not exists`, `drop policy if exists` rồi `create policy`, `create or replace function`).
   Đưa file cho người dùng chạy và nói rõ cần chạy — code mới không tự có bảng/cột mới.
 - `supabase/schema.sql` và các migration trong repo **không đủ** để dựng lại database: thiếu 19, 20, 26, 27, 36 (bảng

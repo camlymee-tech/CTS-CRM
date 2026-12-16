@@ -2,11 +2,11 @@
 // + cảnh báo số điện thoại có nhiều hồ sơ. Trạng thái form nằm ở CustomerDetail để chuyển tab không mất chữ đang gõ.
 import { useEffect, useState } from 'react'
 import { supabase } from '../../supabaseClient'
-import { laAdmin, laLeader, locNhanSu, dsNguoiPhuTrach } from '../../lib/quyen'
+import { laLeader, laMarketing, locNhanSu, dsNguoiPhuTrach } from '../../lib/quyen'
 import { tinhKemMien, KENH_NGUON_OPTIONS, NGUON_MKT_OPTIONS, PHAN_LOAI_OPTIONS, DICH_VU_OPTIONS, LY_DO_BO_OPTIONS, phanLoaiCua, labelOf } from '../../lib/constants'
 import { kiemTraSdt } from '../../lib/sdt'
 import { homNayLocal } from '../../lib/ngay'
-import { Button, Select, Input, ChonTinh } from '../ui'
+import { Button, Select, Input, ChonTinh, ChonTimKiem } from '../ui'
 
 // nhacNgay: bôi đỏ ô Chăm sóc tiếp theo (vừa tự điền +7 ngày khi chuyển sang báo giá / hẹn đi đơn)
 // coKenhNguon: database đã có cột Nguồn khách hàng (đã chạy migration 51)
@@ -14,11 +14,13 @@ import { Button, Select, Input, ChonTinh } from '../ui'
 export default function TabThongTin({ customer, suaDuoc, formTT, setFormTT, onLuu, dangLuuTT, luuXongTT, loiTT, nhacNgay, coKenhNguon, hienLyDoBo, currentProfile, profiles }) {
   const loiSdt = kiemTraSdt(formTT.sdt)
   const mkt = formTT.phan_loai === 'marketing'
-  // Chỉ Quản trị đổi được phân loại sau khi tạo (quyết định Q01); đổi loại thì xoá nguồn của loại kia
-  const doiPhanLoai = (v) => setFormTT({ ...formTT, phan_loai: v, kenh_nguon: v === 'marketing' ? '' : formTT.kenh_nguon, nguon_mkt: v === 'marketing' ? formTT.nguon_mkt : '' })
   const dsPhuTrach = dsNguoiPhuTrach(laLeader(currentProfile) ? locNhanSu(currentProfile, profiles) : profiles, formTT.sale_id)
   const nguonDaLuu = phanLoaiCua(customer) === 'marketing'
     ? labelOf(NGUON_MKT_OPTIONS, customer.nguon_mkt) : labelOf(KENH_NGUON_OPTIONS, customer.kenh_nguon)
+  // 16/12/2026 (database chặn ở migration 60): Phân loại chốt khi tạo, không ai đổi được, kể cả Quản trị.
+  // Nguồn data MKT chỉ tài khoản Marketing đổi được; Nguồn tự tìm ai sửa được khách thì đổi được.
+  const khoaNguonMkt = !laMarketing(currentProfile)
+  const lopKhoa = 'cursor-not-allowed bg-slate-100 text-ink-600'
   return (
     <>
       {customer.sdt && <HoSoTrung customer={customer} />}
@@ -27,14 +29,13 @@ export default function TabThongTin({ customer, suaDuoc, formTT, setFormTT, onLu
           <div className="grid grid-cols-2 gap-x-4 gap-y-3">
             <Input label="Tên khách hàng" value={formTT.ten_khach}
               onChange={(e) => setFormTT({ ...formTT, ten_khach: e.target.value })} />
-            <Select label="Phân loại" value={formTT.phan_loai} disabled={!laAdmin(currentProfile)}
-              title={laAdmin(currentProfile) ? 'Đổi phân loại sẽ ghi vào nhật ký' : 'Chỉ Quản trị đổi được phân loại'}
-              className={laAdmin(currentProfile) ? '' : 'cursor-not-allowed bg-slate-100 text-ink-600'}
-              onChange={(e) => doiPhanLoai(e.target.value)}>
+            <Select label="Phân loại" value={formTT.phan_loai} disabled
+              title="Phân loại đã chốt khi tạo khách, không đổi được" className={lopKhoa}>
               {PHAN_LOAI_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </Select>
             {mkt ? (
-              <Select label="Nguồn data MKT *" value={formTT.nguon_mkt}
+              <Select label="Nguồn data MKT *" value={formTT.nguon_mkt} disabled={khoaNguonMkt} className={khoaNguonMkt ? lopKhoa : ''}
+                title={khoaNguonMkt ? 'Chỉ tài khoản Marketing đổi được Nguồn data MKT' : undefined}
                 onChange={(e) => setFormTT({ ...formTT, nguon_mkt: e.target.value })}>
                 <option value="">-- Chọn nguồn --</option>
                 {NGUON_MKT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -65,11 +66,9 @@ export default function TabThongTin({ customer, suaDuoc, formTT, setFormTT, onLu
             </div>
             <Input label="Ngành hàng" value={formTT.nganh_hang}
               onChange={(e) => setFormTT({ ...formTT, nganh_hang: e.target.value })} />
-            <Select label="Sale phụ trách" value={formTT.sale_id}
-              onChange={(e) => setFormTT({ ...formTT, sale_id: e.target.value })}>
-              <option value="">-- Chưa gán --</option>
-              {dsPhuTrach.map((o) => <option key={o.id} value={o.id}>{o.nhan}</option>)}
-            </Select>
+            <ChonTimKiem label="Sale phụ trách" value={formTT.sale_id} trong="-- Chưa gán --"
+              onChange={(v) => setFormTT({ ...formTT, sale_id: v })}
+              options={dsPhuTrach.map((o) => ({ value: o.id, label: o.nhan }))} />
             <div>
               {/* Lịch không cho chọn ngày đã qua. Khách cũ đang có ngày quá hạn: lấy ngày đó làm mốc, để form vẫn lưu được */}
               <Input label="Chăm sóc tiếp theo" type="date" value={formTT.ngay_cham_soc_tiep_theo}

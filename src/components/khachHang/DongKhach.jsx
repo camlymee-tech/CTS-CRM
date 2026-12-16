@@ -2,7 +2,7 @@
 import { User, Users2, Link2, Store, Trash2 } from 'lucide-react'
 import { Badge } from '../ui'
 import { useTrangThai } from '../../lib/StatusContext'
-import { ngayLocal, gioNgay, dinhDangNgay } from '../../lib/ngay'
+import { ngayLocal, gioNgay, gioPhutGiay, dinhDangNgay } from '../../lib/ngay'
 import { NEN_TANG_OPTIONS, LOAI_KHACH_OPTIONS, LOAI_TUONG_TAC_OPTIONS, PHAN_LOAI_OPTIONS, DICH_VU_OPTIONS, phanLoaiCua, classOf, labelOf } from '../../lib/constants'
 
 // Màu vạch dọc bên trái mỗi dòng theo trạng thái chăm sóc (giống vạch xanh ở mẫu)
@@ -140,7 +140,7 @@ export default function DongKhach({ c, idx, hien, doRong, dongChon, cuaMinh, td,
           {labelOf(LOAI_KHACH_OPTIONS, c.loai_khach)}
         </Badge>
       </td>)}
-      {hien('ngay_tao') && <td className="border border-slate-200 px-2.5 py-3 text-ink-600">{ngayLocal(c.created_at) || '—'}</td>}
+      {hien('ngay_tao') && <td className="whitespace-nowrap border border-slate-200 px-2.5 py-3 text-ink-600">{gioPhutGiay(c.created_at) || '—'}</td>}
       {hien('lien_he') && <td className="border border-slate-200 px-2.5 py-3 text-ink-600">{c.ngay_lien_he_gan_nhat || '—'}</td>}
       {hien('giai_phap') && (
         <td className="border border-slate-200 px-2.5 py-3 text-ink-600" style={{ maxWidth: doRong.giai_phap || 220 }}>
