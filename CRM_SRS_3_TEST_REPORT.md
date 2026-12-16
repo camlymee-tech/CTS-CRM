@@ -4,7 +4,7 @@
 - **Môi trường:** web chạy trên máy (`npm run dev`, localhost:5173) và bản build (`vite preview`, localhost:4317) nối database thật **CTS CRM** (`blfwakdshhevprrbmwuk`). Không có database thử: người dùng cho phép tạo tài khoản / khách / nhật ký giả `QA-SRS3…` rồi xoá (15/12/2026).
 - **Ngày chạy:** 15/12/2026, múi giờ nghiệp vụ Asia/Ho_Chi_Minh (UTC+7).
 - **Tài liệu:** `CRM_SRS_3.md`, `CRM_SRS_3_TEST_PLAN.md` (bản rà soát lần 2).
-- **Kết luận:** 96/96 test case chức năng **PASS**. Regression: 8 PASS, 2 PASS một phần, 1 NOT_RUN (xem cuối báo cáo). **DONE cho phần code + database**. Còn 1 việc khi đưa lên: chạy migration 58 **cùng lúc** deploy web mới.
+- **Kết luận:** 96/96 test case chức năng **PASS**. Regression: 8 PASS, 2 PASS một phần, 1 NOT_RUN (xem cuối báo cáo). **DONE**: đã lên production 16/12/2026 (PR #9, merge `4343975`), migration 57 / 58 / 59 đã chạy.
 
 ## Quyết định Q01–Q15
 
@@ -40,8 +40,8 @@ Người xác nhận: chủ dự án (người dùng), 15/12/2026 — "làm theo
 
 - **57:** đã chạy 15/12 (MCP). Kiểm tra: 15.428 khách → 15.428 Tự tìm, 0 khách rỗng phân loại, 9 policy mkt, trigger có.
 - **59:** đã chạy 15/12 (MCP). Tương thích web cũ (`team_khach` chỉ thêm cột cuối; `danh_gia_nv_moi` cho kết quả giống hệt khi toàn khách Tự tìm — xem REG-05).
-- **58: CHƯA chạy** (web cũ chưa có ô lý do bỏ → chạy sớm thì sale không chuyển được sang KH bỏ). Đã kiểm thử đầy đủ bằng cách áp tạm trong giao dịch tự huỷ (TC-023…026). Chạy cùng lúc deploy web.
-- `supabase/schema_thuc_te.sql` đã chụp lại sau 57 + 59 (46 hàm, 114 + 5 policy, so md5 từng hàm / policy với database: khớp).
+- **58:** đã chạy 16/12 ngay sau khi Vercel deploy xong bản mới (web cũ chưa có ô lý do bỏ nên không chạy sớm hơn). Kiểm thử trước đó bằng cách áp tạm trong giao dịch tự huỷ (TC-023…026); hàm trên database sau khi chạy khớp md5 với bản đã thử.
+- `supabase/schema_thuc_te.sql` đã chụp lại sau 57 + 58 + 59 (46 hàm, 114 + 5 policy, so md5 từng hàm / policy với database: khớp).
 - **Fixture:** 4 phòng QA3-P1 / P2 / P3 / ORDER0 (ORDER0 không có khách); 9 tài khoản tạo qua Edge Function như trang Nhân sự: M (Marketing, không phòng), L1 (leader P1, quản P1 + P2), L2 (leader P3), S1, S2, SZ (sale P1, SZ không có khách), S3 (P2), S4 (P3), S6 (ORDER0). 10 khách Marketing K01–K10 tạo bằng tài khoản M (qua API + form), 4 khách Tự tìm T01–T04, 4 khách import. Trạng thái / chuyển sale qua API và giao diện bằng đúng tài khoản có quyền.
 - **Lịch sử (kỳ đã đóng):** không ghi được nhật ký giờ quá khứ qua app → dùng **giao dịch SQL tự huỷ** (tạo khách + nhật ký lùi ngày 09–11/12, gọi hàm dưới phiên Marketing / Leader / Sale bằng `set local role authenticated` + `request.jwt.claims`, rồi `raise exception` để rollback). Đã kiểm tra sau mỗi lần: không còn dòng nào.
 - **Đã xoá toàn bộ** sau test: 0 tài khoản QA (kể cả auth.users), 0 khách QA (22), 0 nhật ký mồ côi, 0 phòng QA, 0 thông báo. Tổng khách về 15.428 = đúng số lúc chạy migration 57; 0 khách Marketing.
@@ -180,7 +180,7 @@ Ký hiệu bằng chứng: **API** = gọi Supabase bằng phiên đăng nhập 
 
 ## Vấn đề tồn tại / ghi nhận
 
-1. **Migration 58 chưa chạy** — chạy cùng lúc đưa web mới lên. Chạy sớm: web cũ không có ô lý do → sale không chuyển được sang KH bỏ. Chạy muộn: tới lúc chạy, database chưa bắt lý do (web mới vẫn bắt ở form).
+1. **Chưa có tài khoản Marketing thật** — tạo ở trang Nhân sự (vai trò Marketing) để bắt đầu dùng.
 2. **Hai sự kiện cùng micro giây trên cùng khách** được sắp theo `id` (uuid ngẫu nhiên), không theo thứ tự ghi. Thực tế mỗi lần lưu là 1 giao dịch nên rất khó xảy ra; ghi lại cho đủ.
 3. **Ô cuối ma trận có thể hiện 0,01% dù 0 khách** (TC-095 B) — đúng công thức "100% trừ 11 ô" đã chốt (Q15). Nếu muốn khác thì cần quyết định mới.
 4. **Import trùng SĐT với khách chưa chốt** chỉ cảnh báo, vẫn thêm (quy tắc cũ của SRS.1, chặn trùng chỉ khi khách đã chốt). SRS.3 không đổi.
@@ -189,4 +189,4 @@ Ký hiệu bằng chứng: **API** = gọi Supabase bằng phiên đăng nhập 
 
 ## Kết luận
 
-**DONE** theo phạm vi SRS.3 (CRM-16..23): 96/96 test PASS, build + lint sạch, migration 57 + 59 đã chạy, Edge Function đã deploy, dữ liệu QA đã xoá. Điều kiện khi đưa lên: chạy `migration_58_bat_buoc_ly_do_bo.sql` cùng lúc deploy web.
+**DONE** theo phạm vi SRS.3 (CRM-16..23): 96/96 test PASS, build + lint sạch, migration 57 + 58 + 59 đã chạy, Edge Function đã deploy, web production đã lên bản mới (16/12/2026), dữ liệu QA đã xoá.

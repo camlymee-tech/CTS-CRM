@@ -1,6 +1,6 @@
 -- ============================================================================
 -- CẤU TRÚC DATABASE THẬT — CTS CRM (Supabase, dự án blfwakdshhevprrbmwuk)
--- Ảnh chụp ngày 15/12/2026 (sau migration 57 và 59; migration 58 CHƯA chạy — xem Ghi chú bên dưới),
+-- Ảnh chụp ngày 16/12/2026 (sau migration 57, 58, 59),
 -- đọc thẳng từ database qua Supabase MCP.
 -- Từng phần đã so mã md5 với database: khớp từng ký tự.
 --
@@ -32,8 +32,7 @@
 --   - SRS.3 (Marketing): migration 57 thêm vai trò marketing, cột customers.phan_loai / nguon_mkt /
 --     ly_do_bo / ghi_chu_bo, customer_logs.sale_cu / sale_moi / vai_tro, trigger trg_kiem_tra_khach_srs3,
 --     9 policy *_mkt / customers_chan_mkt. Migration 59 thêm bao_cao_marketing, sửa danh_gia_nv_moi, team_khach.
---   - Migration 58 (bắt buộc lý do khi chuyển sang KH bỏ) CHƯA chạy: hàm kiem_tra_khach_srs3 dưới đây
---     là bản của 57 (chưa có đoạn THIEU_LY_DO_BO). Chạy 58 cùng lúc đưa web mới lên, rồi chụp lại hàm này.
+--   - Migration 58 (16/12): kiem_tra_khach_srs3 bắt nhập lý do + ghi chú khi chuyển sang KH bỏ.
 -- ============================================================================
 
 
@@ -1185,7 +1184,7 @@ CREATE OR REPLACE FUNCTION public.kiem_tra_khach_srs3()
  SET search_path TO 'public'
 AS $function$
 declare
-  v_nguoi boolean := auth.uid() is not null;
+  v_nguoi boolean := auth.uid() is not null;   -- null = máy chủ / service_role (migration, Edge Function)
 begin
   if tg_op = 'INSERT' then
     if v_nguoi and la_marketing() and new.phan_loai <> 'marketing' then
@@ -1194,6 +1193,8 @@ begin
     if v_nguoi and not la_marketing() and new.phan_loai <> 'tu_tim' then
       raise exception 'PHAN_LOAI: Chỉ tài khoản Marketing mới tạo được khách phân loại Marketing';
     end if;
+    -- Khách Marketing luôn tạo qua form: bắt buộc nguồn MKT, dịch vụ quan tâm, sale phụ trách
+    -- (khách Tự tìm không bắt ở đây vì file tải lên theo mẫu SRS.1 không có cột dịch vụ — form vẫn bắt)
     if new.phan_loai = 'marketing' then
       if new.nguon_mkt is null then raise exception 'THIEU_NGUON: Cần chọn Nguồn data MKT'; end if;
       if coalesce(cardinality(new.dich_vu), 0) = 0 then raise exception 'THIEU_DICH_VU: Cần chọn Dịch vụ quan tâm'; end if;
@@ -1202,12 +1203,24 @@ begin
     return new;
   end if;
 
+  -- Sửa: chỉ Quản trị đổi được phân loại
   if new.phan_loai is distinct from old.phan_loai and v_nguoi and not is_admin() then
     raise exception 'PHAN_LOAI: Chỉ Quản trị mới đổi được phân loại khách';
   end if;
   if new.phan_loai = 'marketing' and new.nguon_mkt is null
      and (new.phan_loai is distinct from old.phan_loai or old.nguon_mkt is not null) then
     raise exception 'THIEU_NGUON: Khách Marketing cần có Nguồn data MKT';
+  end if;
+
+  -- Chuyển mới sang "KH bỏ", hoặc sửa lý do khi đang bỏ: bắt buộc đủ lý do + ghi chú
+  if la_tt_bo(new.trang_thai_cham_soc)
+     and (not la_tt_bo(old.trang_thai_cham_soc)
+          or new.ly_do_bo is distinct from old.ly_do_bo
+          or new.ghi_chu_bo is distinct from old.ghi_chu_bo) then
+    if new.ly_do_bo is null then raise exception 'THIEU_LY_DO_BO: Cần chọn Lý do bỏ'; end if;
+    if nullif(btrim(coalesce(new.ghi_chu_bo, '')), '') is null then
+      raise exception 'THIEU_LY_DO_BO: Cần nhập Ghi chú KH bỏ';
+    end if;
   end if;
   return new;
 end;
