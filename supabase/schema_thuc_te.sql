@@ -1,6 +1,7 @@
 -- ============================================================================
 -- CẤU TRÚC DATABASE THẬT — CTS CRM (Supabase, dự án blfwakdshhevprrbmwuk)
--- Ảnh chụp ngày 14/12/2026 (sau migration 56), đọc thẳng từ database qua Supabase MCP.
+-- Ảnh chụp ngày 15/12/2026 (sau migration 57 và 59; migration 58 CHƯA chạy — xem Ghi chú bên dưới),
+-- đọc thẳng từ database qua Supabase MCP.
 -- Từng phần đã so mã md5 với database: khớp từng ký tự.
 --
 -- DÙNG ĐỂ: tra cứu bảng / cột / hàm / trigger / quyền (RLS) đang chạy thật.
@@ -28,6 +29,11 @@
 --     ben_b_settings (đã gỡ hợp đồng / Bên B), ads_bao_cao, contracts (theo đơn cũ).
 --   - Hàm notify_customer_assigned, notify_new_order có nhưng không gắn trigger nào.
 --   - profiles có 2 trigger chặn tự đổi quyền (trg_bao_ve_quyen_profile, trg_chan_tu_nang_quyen).
+--   - SRS.3 (Marketing): migration 57 thêm vai trò marketing, cột customers.phan_loai / nguon_mkt /
+--     ly_do_bo / ghi_chu_bo, customer_logs.sale_cu / sale_moi / vai_tro, trigger trg_kiem_tra_khach_srs3,
+--     9 policy *_mkt / customers_chan_mkt. Migration 59 thêm bao_cao_marketing, sửa danh_gia_nv_moi, team_khach.
+--   - Migration 58 (bắt buộc lý do khi chuyển sang KH bỏ) CHƯA chạy: hàm kiem_tra_khach_srs3 dưới đây
+--     là bản của 57 (chưa có đoạn THIEU_LY_DO_BO). Chạy 58 cùng lúc đưa web mới lên, rồi chụp lại hàm này.
 -- ============================================================================
 
 
@@ -196,6 +202,9 @@ create table if not exists public.customer_logs (
   hanh_dong text not null,
   chi_tiet text,
   created_at timestamp with time zone default now(),
+  sale_cu uuid,
+  sale_moi uuid,
+  vai_tro text,
   constraint customer_logs_pkey PRIMARY KEY (id),
   constraint customer_logs_customer_id_fkey FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE,
   constraint customer_logs_user_id_fkey FOREIGN KEY (user_id) REFERENCES profiles(id)
@@ -252,14 +261,23 @@ create table if not exists public.customers (
   so_tai_khoan text,
   khu_vuc text,
   kenh_nguon text,
+  phan_loai text default 'tu_tim'::text not null,
+  nguon_mkt text,
+  ly_do_bo text,
+  ghi_chu_bo text,
   constraint customers_ma_khach_key UNIQUE (ma_khach),
   constraint customers_pkey PRIMARY KEY (id),
   constraint customers_created_by_fkey FOREIGN KEY (created_by) REFERENCES profiles(id),
   constraint customers_nguoi_chia_fkey FOREIGN KEY (nguoi_chia) REFERENCES profiles(id),
   constraint customers_sale_id_fkey FOREIGN KEY (sale_id) REFERENCES profiles(id),
   constraint customers_trang_thai_fk FOREIGN KEY (trang_thai_cham_soc) REFERENCES customer_statuses(ma),
+  constraint customers_dich_vu_check CHECK (((dich_vu IS NULL) OR ((dich_vu <@ ARRAY['ky_gui'::text, 'order'::text]) AND (cardinality(dich_vu) <= 1)))),
   constraint customers_kenh_nguon_check CHECK (((kenh_nguon IS NULL) OR (kenh_nguon = ANY (ARRAY['facebook'::text, 'shopee'::text, 'tiktok'::text, 'website'::text])))),
-  constraint customers_loai_khach_check CHECK ((loai_khach = ANY (ARRAY['moi'::text, 'cu'::text])))
+  constraint customers_loai_khach_check CHECK ((loai_khach = ANY (ARRAY['moi'::text, 'cu'::text]))),
+  constraint customers_ly_do_bo_check CHECK (((ly_do_bo IS NULL) OR (ly_do_bo = ANY (ARRAY['khong_tiem_nang'::text, 'ly_do_khac'::text])))),
+  constraint customers_nguon_mkt_check CHECK (((nguon_mkt IS NULL) OR (nguon_mkt = ANY (ARRAY['facebook'::text, 'zalo'::text, 'hotline'::text, 'event'::text])))),
+  constraint customers_nguon_theo_loai_check CHECK ((((phan_loai = 'marketing'::text) AND (kenh_nguon IS NULL)) OR ((phan_loai = 'tu_tim'::text) AND (nguon_mkt IS NULL)))),
+  constraint customers_phan_loai_check CHECK ((phan_loai = ANY (ARRAY['marketing'::text, 'tu_tim'::text])))
 );
 alter table public.customers enable row level security;
 
@@ -518,7 +536,7 @@ create table if not exists public.profiles (
   phong_ban text,
   constraint profiles_pkey PRIMARY KEY (id),
   constraint profiles_id_fkey FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE,
-  constraint profiles_role_check CHECK ((role = ANY (ARRAY['sale'::text, 'leader'::text, 'admin'::text])))
+  constraint profiles_role_check CHECK ((role = ANY (ARRAY['sale'::text, 'leader'::text, 'admin'::text, 'marketing'::text])))
 );
 alter table public.profiles enable row level security;
 
@@ -614,7 +632,9 @@ CREATE INDEX IF NOT EXISTS idx_issues_customer ON public.customer_issues USING b
 CREATE INDEX IF NOT EXISTS customer_logs_customer_id_idx ON public.customer_logs USING btree (customer_id);
 CREATE INDEX IF NOT EXISTS customer_logs_user_hanh_dong_idx ON public.customer_logs USING btree (user_id, hanh_dong, created_at);
 CREATE INDEX IF NOT EXISTS idx_logs_customer ON public.customer_logs USING btree (customer_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_logs_hanh_dong_tao ON public.customer_logs USING btree (hanh_dong, created_at);
 CREATE INDEX IF NOT EXISTS idx_customers_loai ON public.customers USING btree (loai_khach);
+CREATE INDEX IF NOT EXISTS idx_customers_phan_loai_tao ON public.customers USING btree (phan_loai, created_at);
 CREATE INDEX IF NOT EXISTS idx_customers_sale ON public.customers USING btree (sale_id);
 CREATE INDEX IF NOT EXISTS idx_customers_updated_at ON public.customers USING btree (updated_at);
 CREATE INDEX IF NOT EXISTS idx_customers_trangthai ON public.customers USING btree (trang_thai_cham_soc);
@@ -630,7 +650,84 @@ CREATE INDEX IF NOT EXISTS idx_fees_nganh ON public.shopee_fees USING btree (nga
 CREATE UNIQUE INDEX IF NOT EXISTS uq_fees_nganh ON public.shopee_fees USING btree (nganh_1, nganh_2);
 
 
--- ===== 4. HÀM (42 hàm, schema public) =====
+-- ===== 4. HÀM (46 hàm, schema public) =====
+CREATE OR REPLACE FUNCTION public.bao_cao_marketing(p_tu date, p_den date)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_tz constant text := 'Asia/Ho_Chi_Minh';
+  v_bd timestamptz := case when p_tu is null then '-infinity'::timestamptz else (p_tu::timestamp at time zone v_tz) end;
+  v_het timestamptz := case when p_den is null then 'infinity'::timestamptz else ((p_den + 1)::timestamp at time zone v_tz) end;
+  v_cuoi timestamptz := least(now(), v_het);
+  v_tat_ca boolean := is_admin() or la_marketing();
+  v_xem uuid[];
+  v_chua text[];
+begin
+  if not (v_tat_ca or la_leader()) then
+    raise exception 'KHONG_DUOC_XEM: Chỉ Quản trị, Marketing và Leader được xem Báo cáo Marketing';
+  end if;
+  if p_tu is not null and p_den is not null and p_den < p_tu then
+    raise exception 'KHOANG_NGAY: Ngày kết thúc phải sau ngày bắt đầu';
+  end if;
+  v_xem := case when v_tat_ca then null else ds_nhan_su_xem_duoc() end;
+  v_chua := array(select s.ma from customer_statuses s where lower(s.ten) ~ '^(chưa liên hệ|chua lien he)');
+
+  return jsonb_build_object(
+    'cuoi_ky', v_cuoi,
+    'nhom', coalesce((
+      with kh as (
+        select c.id, c.sale_id, c.nguon_mkt, c.khu_vuc, c.created_at, c.trang_thai_cham_soc as tt_hien
+        from customers c
+        where c.phan_loai = 'marketing'
+          and c.created_at >= v_bd and c.created_at < v_het
+          and (v_tat_ca or c.sale_id = any(v_xem))
+      ), lg as (
+        select l.customer_id, l.created_at, l.id,
+               split_part(l.chi_tiet, ' → ', 1) as cu, split_part(l.chi_tiet, ' → ', 2) as moi
+        from customer_logs l
+        where l.hanh_dong = 'Đổi trạng thái' and l.customer_id in (select id from kh)
+      ), mot as (
+        select kh.sale_id, kh.nguon_mkt, kh.khu_vuc,
+          coalesce(
+            (select lg.moi from lg where lg.customer_id = kh.id and lg.created_at <= v_cuoi
+              order by lg.created_at desc, lg.id desc limit 1),
+            (select lg.cu from lg where lg.customer_id = kh.id and lg.created_at > v_cuoi
+              order by lg.created_at, lg.id limit 1),
+            kh.tt_hien) as tt_cuoi,
+          (select case when d.created_at <= v_cuoi and d.created_at >= kh.created_at
+                       then extract(epoch from d.created_at - kh.created_at) end
+             from lg d
+             where d.customer_id = kh.id and d.cu = any(v_chua) and not (d.moi = any(v_chua))
+             order by d.created_at, d.id limit 1) as giay
+        from kh
+      )
+      select jsonb_agg(jsonb_build_array(g.sale_id, g.nguon_mkt, g.khu_vuc, g.tt_cuoi, g.so, g.tong_giay, g.so_giay))
+      from (
+        select sale_id, nguon_mkt, khu_vuc, tt_cuoi, count(*) as so,
+               coalesce(sum(giay), 0) as tong_giay, count(giay) as so_giay
+        from mot group by 1, 2, 3, 4
+      ) g
+    ), '[]'::jsonb),
+    'thu_hoi', coalesce((
+      select jsonb_agg(jsonb_build_array(t.sale_cu, t.so))
+      from (
+        select l.sale_cu, count(*) as so
+        from customer_logs l
+        join customers c on c.id = l.customer_id and c.phan_loai = 'marketing'
+        where l.hanh_dong = 'Chuyển sale phụ trách' and l.vai_tro = 'marketing'
+          and l.sale_cu is not null and l.sale_moi is distinct from l.sale_cu
+          and l.created_at >= v_bd and l.created_at <= v_cuoi
+          and (v_tat_ca or l.sale_cu = any(v_xem))
+        group by l.sale_cu
+      ) t
+    ), '[]'::jsonb)
+  );
+end;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.bao_ve_quyen_profile()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -799,6 +896,7 @@ begin
       select jsonb_agg(jsonb_build_array(l.customer_id, l.user_id, l.chi_tiet, l.created_at, l.id) order by l.created_at, l.id)
       from customer_logs l
       where l.hanh_dong = 'Đổi trạng thái' and l.created_at < p_den
+        and not exists (select 1 from customers c where c.id = l.customer_id and c.phan_loai = 'marketing')
         and l.customer_id in (
           select x.customer_id from customer_logs x
           where x.user_id = p_user and x.hanh_dong = 'Đổi trạng thái'
@@ -942,57 +1040,78 @@ AS $function$
 declare
   ten_cu text;
   ten_moi text;
+  v_vai_tro text;
 begin
+  select role into v_vai_tro from profiles where id = auth.uid();
+
   if tg_op = 'INSERT' then
-    insert into customer_logs (customer_id, user_id, hanh_dong, chi_tiet)
-    values (new.id, auth.uid(), 'Tạo khách hàng', new.ten_khach);
+    insert into customer_logs (customer_id, user_id, hanh_dong, chi_tiet, vai_tro)
+    values (new.id, auth.uid(), 'Tạo khách hàng', new.ten_khach, v_vai_tro);
     return new;
   end if;
 
   if new.sale_id is distinct from old.sale_id then
     select full_name into ten_cu  from profiles where id = old.sale_id;
     select full_name into ten_moi from profiles where id = new.sale_id;
-    insert into customer_logs (customer_id, user_id, hanh_dong, chi_tiet)
+    insert into customer_logs (customer_id, user_id, hanh_dong, chi_tiet, sale_cu, sale_moi, vai_tro)
     values (new.id, auth.uid(), 'Chuyển sale phụ trách',
-            coalesce(ten_cu, 'Chưa gán') || ' → ' || coalesce(ten_moi, 'Chưa gán'));
+            coalesce(ten_cu, 'Chưa gán') || ' → ' || coalesce(ten_moi, 'Chưa gán'),
+            old.sale_id, new.sale_id, v_vai_tro);
   end if;
 
   if new.trang_thai_cham_soc is distinct from old.trang_thai_cham_soc then
-    insert into customer_logs (customer_id, user_id, hanh_dong, chi_tiet)
+    insert into customer_logs (customer_id, user_id, hanh_dong, chi_tiet, vai_tro)
     values (new.id, auth.uid(), 'Đổi trạng thái',
-            old.trang_thai_cham_soc || ' → ' || new.trang_thai_cham_soc);
+            old.trang_thai_cham_soc || ' → ' || new.trang_thai_cham_soc, v_vai_tro);
+  end if;
+
+  if new.phan_loai is distinct from old.phan_loai then
+    insert into customer_logs (customer_id, user_id, hanh_dong, chi_tiet, vai_tro)
+    values (new.id, auth.uid(), 'Đổi phân loại',
+            case old.phan_loai when 'marketing' then 'Marketing' else 'Tự tìm' end || ' → ' ||
+            case new.phan_loai when 'marketing' then 'Marketing' else 'Tự tìm' end, v_vai_tro);
+  end if;
+
+  if new.ly_do_bo is distinct from old.ly_do_bo or new.ghi_chu_bo is distinct from old.ghi_chu_bo then
+    insert into customer_logs (customer_id, user_id, hanh_dong, chi_tiet, vai_tro)
+    values (new.id, auth.uid(), 'Ghi lý do bỏ',
+            coalesce(case new.ly_do_bo when 'khong_tiem_nang' then 'KH không tiềm năng'
+                                       when 'ly_do_khac' then 'KH bỏ lý do khác' end, 'Trống')
+            || coalesce(': ' || nullif(btrim(new.ghi_chu_bo), ''), ''), v_vai_tro);
   end if;
 
   if new.sdt is distinct from old.sdt then
-    insert into customer_logs (customer_id, user_id, hanh_dong, chi_tiet)
+    insert into customer_logs (customer_id, user_id, hanh_dong, chi_tiet, vai_tro)
     values (new.id, auth.uid(), 'Sửa số điện thoại',
-            coalesce(old.sdt, 'trống') || ' → ' || coalesce(new.sdt, 'trống'));
+            coalesce(old.sdt, 'trống') || ' → ' || coalesce(new.sdt, 'trống'), v_vai_tro);
   end if;
 
   if new.dich_vu is distinct from old.dich_vu then
-    insert into customer_logs (customer_id, user_id, hanh_dong, chi_tiet)
+    insert into customer_logs (customer_id, user_id, hanh_dong, chi_tiet, vai_tro)
     values (new.id, auth.uid(), 'Sửa dịch vụ quan tâm',
-            array_to_string(coalesce(new.dich_vu, '{}'), ', '));
+            coalesce(nullif(array_to_string(array(
+              select case x when 'ky_gui' then 'Ký gửi' when 'order' then 'Order' else x end
+              from unnest(coalesce(new.dich_vu, '{}')) x), ', '), ''), 'trống'), v_vai_tro);
   end if;
 
   if new.ten_khach is distinct from old.ten_khach then
-    insert into customer_logs (customer_id, user_id, hanh_dong, chi_tiet)
-    values (new.id, auth.uid(), 'Đổi tên khách', old.ten_khach || ' → ' || new.ten_khach);
+    insert into customer_logs (customer_id, user_id, hanh_dong, chi_tiet, vai_tro)
+    values (new.id, auth.uid(), 'Đổi tên khách', old.ten_khach || ' → ' || new.ten_khach, v_vai_tro);
   end if;
 
   if new.van_de is distinct from old.van_de then
-    insert into customer_logs (customer_id, user_id, hanh_dong, chi_tiet)
-    values (new.id, auth.uid(), 'Cập nhật vấn đề', null);
+    insert into customer_logs (customer_id, user_id, hanh_dong, chi_tiet, vai_tro)
+    values (new.id, auth.uid(), 'Cập nhật vấn đề', null, v_vai_tro);
   end if;
 
   if new.giai_phap is distinct from old.giai_phap then
-    insert into customer_logs (customer_id, user_id, hanh_dong, chi_tiet)
-    values (new.id, auth.uid(), 'Cập nhật giải pháp', null);
+    insert into customer_logs (customer_id, user_id, hanh_dong, chi_tiet, vai_tro)
+    values (new.id, auth.uid(), 'Cập nhật giải pháp', null, v_vai_tro);
   end if;
 
   if new.goi_tu_van is distinct from old.goi_tu_van then
-    insert into customer_logs (customer_id, user_id, hanh_dong, chi_tiet)
-    values (new.id, auth.uid(), 'Cập nhật gói tư vấn', null);
+    insert into customer_logs (customer_id, user_id, hanh_dong, chi_tiet, vai_tro)
+    values (new.id, auth.uid(), 'Cập nhật gói tư vấn', null, v_vai_tro);
   end if;
 
   return new;
@@ -1026,24 +1145,27 @@ CREATE OR REPLACE FUNCTION public.ho_so_trung_sdt(p_sdt text)
  SET search_path TO 'public'
 AS $function$
   with ds as (
-    select c.*, coalesce(s.la_chot, false) as chot,
-      (is_admin() or c.sale_id = auth.uid() or c.sale_id is null
+    select c.*, coalesce(s.la_chot, false) as chot, la_marketing() as mkt,
+      case when la_marketing() then c.phan_loai = 'marketing'
+      else (is_admin() or c.sale_id = auth.uid() or c.sale_id is null
         or la_khach_chung(c.trang_thai_cham_soc, c.ngay_lien_he_gan_nhat, c.created_at)
-        or (la_leader() and xem_duoc_nhan_su(c.sale_id))) as xem
+        or (la_leader() and xem_duoc_nhan_su(c.sale_id))) end as xem
     from customers c
     left join customer_statuses s on s.ma = c.trang_thai_cham_soc
     where chuan_hoa_sdt(c.sdt) is not null and chuan_hoa_sdt(c.sdt) = chuan_hoa_sdt(p_sdt)
+  ), d2 as (
+    select ds.*, (ds.xem or (ds.chot and not ds.mkt)) as hien from ds
   )
   select d.id,
-    case when d.xem or d.chot then d.ten_khach end,
-    case when d.xem or d.chot then (select p.full_name from profiles p where p.id = d.sale_id) end,
-    case when d.xem or d.chot then (select p.phong_ban from profiles p where p.id = d.sale_id) end,
-    case when d.xem or d.chot then (select st.ten from customer_statuses st where st.ma = d.trang_thai_cham_soc) end,
+    case when d.hien then d.ten_khach end,
+    case when d.hien then (select p.full_name from profiles p where p.id = d.sale_id) end,
+    case when d.hien then (select p.phong_ban from profiles p where p.id = d.sale_id) end,
+    case when d.hien then (select st.ten from customer_statuses st where st.ma = d.trang_thai_cham_soc) end,
     d.chot,
-    case when d.xem or d.chot then d.ngay_lien_he_gan_nhat end,
-    case when d.xem or d.chot then d.created_at end,
+    case when d.hien then d.ngay_lien_he_gan_nhat end,
+    case when d.hien then d.created_at end,
     d.xem
-  from ds d
+  from d2 d
   order by d.created_at;
 $function$;
 
@@ -1054,6 +1176,41 @@ CREATE OR REPLACE FUNCTION public.is_admin()
  SET search_path TO 'public'
 AS $function$
   select exists (select 1 from profiles where id = auth.uid() and role = 'admin' and coalesce(active, true));
+$function$;
+
+CREATE OR REPLACE FUNCTION public.kiem_tra_khach_srs3()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_nguoi boolean := auth.uid() is not null;
+begin
+  if tg_op = 'INSERT' then
+    if v_nguoi and la_marketing() and new.phan_loai <> 'marketing' then
+      raise exception 'PHAN_LOAI: Tài khoản Marketing chỉ tạo được khách phân loại Marketing';
+    end if;
+    if v_nguoi and not la_marketing() and new.phan_loai <> 'tu_tim' then
+      raise exception 'PHAN_LOAI: Chỉ tài khoản Marketing mới tạo được khách phân loại Marketing';
+    end if;
+    if new.phan_loai = 'marketing' then
+      if new.nguon_mkt is null then raise exception 'THIEU_NGUON: Cần chọn Nguồn data MKT'; end if;
+      if coalesce(cardinality(new.dich_vu), 0) = 0 then raise exception 'THIEU_DICH_VU: Cần chọn Dịch vụ quan tâm'; end if;
+      if new.sale_id is null then raise exception 'THIEU_SALE: Cần chọn Sale phụ trách'; end if;
+    end if;
+    return new;
+  end if;
+
+  if new.phan_loai is distinct from old.phan_loai and v_nguoi and not is_admin() then
+    raise exception 'PHAN_LOAI: Chỉ Quản trị mới đổi được phân loại khách';
+  end if;
+  if new.phan_loai = 'marketing' and new.nguon_mkt is null
+     and (new.phan_loai is distinct from old.phan_loai or old.nguon_mkt is not null) then
+    raise exception 'THIEU_NGUON: Khách Marketing cần có Nguồn data MKT';
+  end if;
+  return new;
+end;
 $function$;
 
 CREATE OR REPLACE FUNCTION public.kiem_tra_ngay_hen_khi_doi_trang_thai()
@@ -1095,6 +1252,27 @@ CREATE OR REPLACE FUNCTION public.la_leader()
  SET search_path TO 'public'
 AS $function$
   select exists (select 1 from profiles where id = auth.uid() and role = 'leader' and coalesce(active, true));
+$function$;
+
+CREATE OR REPLACE FUNCTION public.la_marketing()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select exists (select 1 from profiles where id = auth.uid() and role = 'marketing' and coalesce(active, true));
+$function$;
+
+CREATE OR REPLACE FUNCTION public.la_tt_bo(p text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select p is not null and exists (
+    select 1 from customer_statuses s
+    where (s.ma = p or s.ten = p) and lower(s.ten) ~ '(^|\s)(bỏ|bo)(\s|$)'
+  );
 $function$;
 
 CREATE OR REPLACE FUNCTION public.la_tt_chua_lien_he(p text)
@@ -1252,12 +1430,12 @@ AS $function$
 $function$;
 
 CREATE OR REPLACE FUNCTION public.team_khach()
- RETURNS TABLE(id uuid, sale_id uuid, trang_thai_cham_soc text, created_at timestamp with time zone, ngay_lien_he_gan_nhat text)
+ RETURNS TABLE(id uuid, sale_id uuid, trang_thai_cham_soc text, created_at timestamp with time zone, ngay_lien_he_gan_nhat text, phan_loai text)
  LANGUAGE sql
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-  select c.id, c.sale_id, c.trang_thai_cham_soc::text, c.created_at, c.ngay_lien_he_gan_nhat::text
+  select c.id, c.sale_id, c.trang_thai_cham_soc::text, c.created_at, c.ngay_lien_he_gan_nhat::text, c.phan_loai
   from customers c
   join profiles t on t.id = c.sale_id
   join profiles me on me.id = auth.uid() and coalesce(me.active, true)
@@ -1328,17 +1506,20 @@ AS $function$
     c.id,
     coalesce(s.la_chot, false) as da_chot,
     v.xem as xem_duoc,
-    case when v.xem or coalesce(s.la_chot, false) then to_jsonb(c) else null end as thong_tin
+    case when v.xem or (coalesce(s.la_chot, false) and not v.mkt) then to_jsonb(c) else null end as thong_tin
   from customers c
   left join customer_statuses s on s.ma = c.trang_thai_cham_soc
+  cross join lateral (select la_marketing() as mkt) m
   cross join lateral (
-    select (
-      is_admin()
-      or c.sale_id = auth.uid()
-      or c.sale_id is null
-      or la_khach_chung(c.trang_thai_cham_soc, c.ngay_lien_he_gan_nhat, c.created_at)
-      or (la_leader() and xem_duoc_nhan_su(c.sale_id))
-    ) as xem
+    select m.mkt,
+      case when m.mkt then c.phan_loai = 'marketing'
+      else (
+        is_admin()
+        or c.sale_id = auth.uid()
+        or c.sale_id is null
+        or la_khach_chung(c.trang_thai_cham_soc, c.ngay_lien_he_gan_nhat, c.created_at)
+        or (la_leader() and xem_duoc_nhan_su(c.sale_id))
+      ) end as xem
   ) v
   where length(coalesce(chuan_hoa_sdt(p_sdt), '')) >= 8
     and chuan_hoa_sdt(c.sdt) = chuan_hoa_sdt(p_sdt);
@@ -1505,6 +1686,7 @@ CREATE TRIGGER trg_chan_xoa_khach BEFORE DELETE ON public.customers FOR EACH ROW
 CREATE TRIGGER trg_gen_ma_khach BEFORE INSERT OR UPDATE ON public.customers FOR EACH ROW EXECUTE FUNCTION gen_ma_khach();
 CREATE TRIGGER trg_ghi_nguon_data BEFORE INSERT OR UPDATE OF sale_id ON public.customers FOR EACH ROW EXECUTE FUNCTION ghi_nguon_data();
 CREATE TRIGGER trg_ghi_nhat_ky_khach AFTER INSERT OR UPDATE ON public.customers FOR EACH ROW EXECUTE FUNCTION ghi_nhat_ky_khach();
+CREATE TRIGGER trg_kiem_tra_khach_srs3 BEFORE INSERT OR UPDATE ON public.customers FOR EACH ROW EXECUTE FUNCTION kiem_tra_khach_srs3();
 CREATE TRIGGER trg_kiem_tra_ngay_hen BEFORE UPDATE ON public.customers FOR EACH ROW EXECUTE FUNCTION kiem_tra_ngay_hen_khi_doi_trang_thai();
 CREATE TRIGGER trg_notify_new_document AFTER INSERT ON public.documents FOR EACH ROW EXECUTE FUNCTION notify_new_document();
 CREATE TRIGGER trg_dong_bo_hop_dong AFTER UPDATE ON public.orders FOR EACH ROW EXECUTE FUNCTION dong_bo_hop_dong();
@@ -1515,7 +1697,7 @@ CREATE TRIGGER trg_chan_tu_nang_quyen BEFORE UPDATE ON public.profiles FOR EACH 
 CREATE TRIGGER trg_ghi_nguoi_sua_san_luong BEFORE INSERT OR UPDATE ON public.san_luong_nv_moi FOR EACH ROW EXECUTE FUNCTION ghi_nguoi_sua_san_luong();
 
 
--- ===== 6. QUY TẮC PHÂN QUYỀN RLS (105 trên bảng public + 5 trên kho file storage.objects) =====
+-- ===== 6. QUY TẮC PHÂN QUYỀN RLS (114 trên bảng public + 5 trên kho file storage.objects) =====
 create policy ads_bao_cao_select on public.ads_bao_cao as permissive for select to public
   using ((EXISTS ( SELECT 1
    FROM customers c
@@ -1597,6 +1779,14 @@ create policy interactions_leader_select on public.customer_interactions as perm
   WHERE ((c.sale_id IN ( SELECT unnest(ds_nhan_su_xem_duoc()) AS unnest)) OR ((c.sale_id IS NULL) AND COALESCE(( SELECT xem_duoc_nhan_su(NULL::uuid) AS xem_duoc_nhan_su), false)))))));
 create policy interactions_leader_update on public.customer_interactions as permissive for update to public
   using ((la_leader() AND xem_duoc_nhan_su(sale_id)));
+create policy interactions_mkt_insert on public.customer_interactions as permissive for insert to public
+  with check ((( SELECT la_marketing() AS la_marketing) AND (customer_id IN ( SELECT c.id
+   FROM customers c
+  WHERE (c.phan_loai = 'marketing'::text)))));
+create policy interactions_mkt_select on public.customer_interactions as permissive for select to public
+  using ((( SELECT la_marketing() AS la_marketing) AND (customer_id IN ( SELECT c.id
+   FROM customers c
+  WHERE (c.phan_loai = 'marketing'::text)))));
 create policy interactions_select on public.customer_interactions as permissive for select to public
   using ((( SELECT is_admin() AS is_admin) OR (customer_id IN ( SELECT c.id
    FROM customers c
@@ -1625,6 +1815,9 @@ create policy statuses_select on public.customer_statuses as permissive for sele
 create policy statuses_write on public.customer_statuses as permissive for all to public
   using (is_admin())
   with check (is_admin());
+create policy customers_chan_mkt on public.customers as restrictive for all to public
+  using (((NOT ( SELECT la_marketing() AS la_marketing)) OR (phan_loai = 'marketing'::text)))
+  with check (((NOT ( SELECT la_marketing() AS la_marketing)) OR (phan_loai = 'marketing'::text)));
 create policy customers_delete on public.customers as permissive for delete to public
   using ((is_admin() OR (sale_id = auth.uid())));
 create policy customers_insert on public.customers as permissive for insert to public
@@ -1636,6 +1829,15 @@ create policy customers_leader_select on public.customers as permissive for sele
 create policy customers_leader_update on public.customers as permissive for update to public
   using ((la_leader() AND xem_duoc_nhan_su(sale_id)))
   with check ((la_leader() AND xem_duoc_nhan_su(sale_id)));
+create policy customers_mkt_delete on public.customers as permissive for delete to public
+  using ((( SELECT la_marketing() AS la_marketing) AND (phan_loai = 'marketing'::text)));
+create policy customers_mkt_insert on public.customers as permissive for insert to public
+  with check ((( SELECT la_marketing() AS la_marketing) AND (phan_loai = 'marketing'::text)));
+create policy customers_mkt_select on public.customers as permissive for select to public
+  using ((( SELECT la_marketing() AS la_marketing) AND (phan_loai = 'marketing'::text)));
+create policy customers_mkt_update on public.customers as permissive for update to public
+  using ((( SELECT la_marketing() AS la_marketing) AND (phan_loai = 'marketing'::text)))
+  with check ((( SELECT la_marketing() AS la_marketing) AND (phan_loai = 'marketing'::text)));
 create policy customers_select on public.customers as permissive for select to public
   using ((( SELECT is_admin() AS is_admin) OR (sale_id = ( SELECT auth.uid() AS uid)) OR (sale_id IS NULL) OR la_khach_chung(trang_thai_cham_soc, ngay_lien_he_gan_nhat, created_at)));
 create policy customers_update on public.customers as permissive for update to public
@@ -1765,6 +1967,11 @@ create policy order_items_leader_select on public.order_items as permissive for 
   using ((la_leader() AND (EXISTS ( SELECT 1
    FROM orders o
   WHERE ((o.id = order_items.order_id) AND xem_duoc_nhan_su(o.sale_id))))));
+create policy order_items_mkt_select on public.order_items as permissive for select to public
+  using ((( SELECT la_marketing() AS la_marketing) AND (EXISTS ( SELECT 1
+   FROM (orders o
+     JOIN customers c ON ((c.id = o.customer_id)))
+  WHERE ((o.id = order_items.order_id) AND (c.phan_loai = 'marketing'::text))))));
 create policy order_items_select on public.order_items as permissive for select to public
   using ((is_admin() OR (EXISTS ( SELECT 1
    FROM orders o
@@ -1778,6 +1985,10 @@ create policy order_items_write on public.order_items as permissive for all to p
   WHERE ((o.id = order_items.order_id) AND (o.sale_id = auth.uid()))))));
 create policy orders_leader_select on public.orders as permissive for select to public
   using ((la_leader() AND xem_duoc_nhan_su(sale_id)));
+create policy orders_mkt_select on public.orders as permissive for select to public
+  using ((( SELECT la_marketing() AS la_marketing) AND (customer_id IN ( SELECT c.id
+   FROM customers c
+  WHERE (c.phan_loai = 'marketing'::text)))));
 create policy orders_select on public.orders as permissive for select to public
   using ((is_admin() OR (sale_id = auth.uid())));
 create policy orders_write on public.orders as permissive for all to public

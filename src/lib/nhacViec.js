@@ -28,6 +28,8 @@ const timMa = (statuses, tenRe, maMacDinh) => {
   return statuses.some((s) => s.ma === maMacDinh) ? [maMacDinh] : []
 }
 export const maChuaLienHe = (statuses = []) => timMa(statuses, /^chua lien he/, 'chua_lien_he')
+// Trạng thái "KH bỏ" (SRS.3: chuyển sang phải có lý do bỏ) — cùng cách nhận như hàm database la_tt_bo (migration 57)
+export const maKhBo = (statuses = []) => statuses.filter((s) => /(^|\s)bo(\s|$)/.test(boDau(s.ten))).map((s) => s.ma)
 // Trạng thái "KH đã gửi báo giá" và "KH hẹn đi đơn"
 export const maCanGoiLai = (statuses = []) =>
   statuses.filter((s) => s.active !== false && /bao gia|hen di don/.test(boDau(s.ten))).map((s) => s.ma)

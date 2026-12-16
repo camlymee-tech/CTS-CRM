@@ -1,10 +1,12 @@
-// Khung bộ lọc trang Khách hàng: tìm kiếm, trạng thái, dịch vụ, phòng ban, sale, ngày tạo.
+// Khung bộ lọc trang Khách hàng: tìm kiếm, trạng thái, phân loại, dịch vụ, phòng ban, sale, ngày tạo,
+// ô "KH quá 15 phút tiếp cận" (SRS.3 — chỉ Marketing / Leader / Quản trị thấy: coLocQua15).
 import { Search } from 'lucide-react'
 import { Input, Select } from '../ui'
 import { useTrangThai } from '../../lib/StatusContext'
-import { DICH_VU_OPTIONS } from '../../lib/constants'
+import { DICH_VU_OPTIONS, PHAN_LOAI_OPTIONS } from '../../lib/constants'
+import { PHUT_TIEP_CAN } from '../../lib/danhSachKhach'
 
-export default function BoLocKhach({ boLoc, datLoc, xoaLoc, dsPhongBan, dsSaleLoc }) {
+export default function BoLocKhach({ boLoc, datLoc, xoaLoc, dsPhongBan, dsSaleLoc, coLocQua15 }) {
   const { options: TRANG_THAI } = useTrangThai()
   return (
     <div className="mx-8 mt-6 space-y-3 rounded-2xl bg-white p-4 shadow-sm">
@@ -17,6 +19,10 @@ export default function BoLocKhach({ boLoc, datLoc, xoaLoc, dsPhongBan, dsSaleLo
         <Select value={boLoc.trangThai} onChange={(e) => datLoc('trangThai', e.target.value)} className="w-48">
           <option value="">Tất cả trạng thái</option>
           {TRANG_THAI.map((o) => <option key={o.ma} value={o.ma}>{o.ten}</option>)}
+        </Select>
+        <Select value={boLoc.phanLoai} onChange={(e) => datLoc('phanLoai', e.target.value)} className="w-40" title="Phân loại khách">
+          <option value="">Tất cả phân loại</option>
+          {PHAN_LOAI_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </Select>
       </div>
       <div className="flex flex-wrap items-center gap-3">
@@ -39,6 +45,14 @@ export default function BoLocKhach({ boLoc, datLoc, xoaLoc, dsPhongBan, dsSaleLo
           <span>đến</span>
           <Input type="date" value={boLoc.denNgay} onChange={(e) => datLoc('denNgay', e.target.value)} className="w-40" />
         </div>
+        {coLocQua15 && (
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-navy-900"
+            title={`Khách Marketing tạo hơn ${PHUT_TIEP_CAN} phút mà chưa chuyển trạng thái (vẫn "Chưa liên hệ")`}>
+            <input type="checkbox" checked={!!boLoc.qua15} onChange={(e) => datLoc('qua15', e.target.checked)}
+              className="h-4 w-4 rounded border-slate-300" />
+            KH quá {PHUT_TIEP_CAN} phút tiếp cận
+          </label>
+        )}
         {Object.values(boLoc).some(Boolean) && (
           <button
             onClick={xoaLoc}

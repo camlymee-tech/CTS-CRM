@@ -11,16 +11,19 @@ import { useTrangThai } from '../lib/StatusContext'
 import { homNayLocal } from '../lib/ngay'
 import { SO_NGAY_GOI_LAI } from '../lib/nhacViec'
 import { xuatBangXlsx } from '../lib/baoCaoXlsx'
-import { laAdmin, laQuanLy, laSale } from '../lib/quyen'
-import { tinhBaoCao, duLieuExcel, tb1, mauChu, hienPt2 } from '../lib/baoCao'
+import { laAdmin, laQuanLy, laSale, laMarketing } from '../lib/quyen'
+import { tinhBaoCao, duLieuExcel, tb1, mauChu, hienPt2, locTheoPhanLoai } from '../lib/baoCao'
 import { Thanh, Vong, TheKpi, BangMucTieuPhong } from './baoCao/PhanTuBaoCao'
 import { BangHieuSuat, BangSoSanhPhong, BangChiTietPhong, MaTranChotDon } from './baoCao/BangChiSo'
 import DanhGiaNvMoi from './baoCao/DanhGiaNvMoi'
+import BaoCaoMarketing from './baoCao/BaoCaoMarketing'
 
+// SRS.3: tài khoản Marketing chỉ có tab Báo cáo Marketing; Sale không có tab này (CRM-16.03, CRM-22.01)
 const TABS = [
-  { key: 'tong_quan', label: 'Tổng quan' },
-  { key: 'muc_tieu', label: 'Báo cáo mục tiêu' },
-  { key: 'danh_gia', label: 'Đánh giá NV mới' },
+  { key: 'tong_quan', label: 'Tổng quan', anMkt: true },
+  { key: 'muc_tieu', label: 'Báo cáo mục tiêu', anMkt: true },
+  { key: 'danh_gia', label: 'Đánh giá NV mới', anMkt: true },
+  { key: 'marketing', label: 'Báo cáo Marketing', anSale: true },
 ]
 
 const MAU_HEX = {
@@ -30,8 +33,11 @@ const MAU_HEX = {
 
 export default function BaoCaoPage({ currentProfile }) {
   const quanLy = laQuanLy(currentProfile)   // admin hoặc leader: có ô lọc Sale (leader chỉ thấy team mình)
+  const mkt = laMarketing(currentProfile)
+  const dsTab = TABS.filter((t) => !(mkt && t.anMkt) && !(laSale(currentProfile) && t.anSale))
   const { options: TRANG_THAI, statuses } = useTrangThai()
-  const [tab, setTab] = useState('tong_quan')
+  const [tab, setTab] = useState(mkt ? 'marketing' : 'tong_quan')
+  const [locPhanLoai, setLocPhanLoai] = useState('')   // Tổng quan: '' = tất cả, 'marketing', 'tu_tim' (CRM-20.01)
   const [ky, setKy] = useState('thang_nay')
   const [tu, setTu] = useState(homNayLocal())
   const [den, setDen] = useState(homNayLocal())
@@ -95,15 +101,20 @@ export default function BaoCaoPage({ currentProfile }) {
     }
     setLoading(false)
   }
+  // Marketing không dùng các tab cần dữ liệu này → không tải (tiết kiệm Egress)
   // oxlint-disable-next-line react-hooks/exhaustive-deps, react/set-state-in-effect -- chỉ tải 1 lần khi mở trang
-  useEffect(() => { load() }, [])
+  useEffect(() => { if (!mkt) load() }, [])
+
+  // Phân loại khách: Tổng quan theo bộ lọc; Báo cáo mục tiêu luôn chỉ khách Tự tìm (SRS.3 CRM-21.01)
+  const phanLoaiDung = tab === 'muc_tieu' ? 'tu_tim' : tab === 'tong_quan' ? locPhanLoai : ''
+  const duLieuLoc = useMemo(() => locTheoPhanLoai({ customers, cs, logs, chonMt }, phanLoaiDung), [customers, cs, logs, chonMt, phanLoaiDung])
 
   // Toàn bộ số liệu tính lại mỗi khi dữ liệu hoặc bộ lọc đổi
   const bc = useMemo(() => tinhBaoCao({
-    customers, profiles, cs, logs, soMt, chonMt, statuses, trangThai: TRANG_THAI,
+    ...duLieuLoc, profiles, soMt, statuses, trangThai: TRANG_THAI,
     currentProfile, ky, tu, den, locSale, locPhong,
-  }), [customers, profiles, cs, logs, soMt, chonMt, statuses, TRANG_THAI, currentProfile, ky, tu, den, locSale, locPhong])
-  const { xemChuaChia, dsPhong, thanhVienLoc, maChua, khachKy, demTT, bangPhong, chiTiet, nhomPhong, tatCa, tenKy, hieuSuat, maTran, khacTT, quanLyTQ } = bc
+  }), [duLieuLoc, profiles, soMt, statuses, TRANG_THAI, currentProfile, ky, tu, den, locSale, locPhong])
+  const { xemChuaChia, dsPhong, thanhVienLoc, maChua, khachKy, demTT, bangPhong, chiTiet, nhomPhong, tatCa, tenKy, hieuSuat, maTran, maTranMkt, khacTT, quanLyTQ } = bc
   const laAdminHan = laAdmin(currentProfile)
 
   // ===== Excel =====
@@ -115,7 +126,7 @@ export default function BaoCaoPage({ currentProfile }) {
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <div className="flex gap-1 border-b border-slate-200 bg-white px-8 pt-3">
-        {TABS.map((t) => (
+        {dsTab.map((t) => (
           <button key={t.key} onClick={() => { setTab(t.key); if (t.key === 'muc_tieu' && ky === 'tat_ca') setKy('thang_nay') }}
             className={`-mb-px border-b-2 px-3 py-2.5 text-sm transition ${
               tab === t.key ? 'border-coral-500 font-medium text-navy-900' : 'border-transparent text-ink-600 hover:text-navy-900'
@@ -125,7 +136,9 @@ export default function BaoCaoPage({ currentProfile }) {
         ))}
       </div>
 
-      {tab === 'danh_gia' ? (
+      {tab === 'marketing' ? (
+        <div className="flex-1 overflow-y-auto"><BaoCaoMarketing currentProfile={currentProfile} /></div>
+      ) : tab === 'danh_gia' ? (
         <div className="flex-1 overflow-y-auto"><DanhGiaNvMoi currentProfile={currentProfile} /></div>
       ) : (
       <div className="flex-1 overflow-y-auto">
@@ -143,6 +156,13 @@ export default function BaoCaoPage({ currentProfile }) {
               <Input label="Từ ngày" type="date" value={tu} onChange={(e) => setTu(e.target.value)} />
               <Input label="Đến ngày" type="date" value={den} onChange={(e) => setDen(e.target.value)} />
             </>
+          )}
+          {tab === 'tong_quan' && (
+            <Select label="Phân loại" value={locPhanLoai} onChange={(e) => setLocPhanLoai(e.target.value)} className="w-44">
+              <option value="">Tất cả</option>
+              <option value="marketing">Marketing</option>
+              <option value="tu_tim">Tự tìm</option>
+            </Select>
           )}
           {(laAdminHan || (quanLy && dsPhong.length > 1)) && (
             <Select label="Phòng" value={locPhong} onChange={(e) => { setLocPhong(e.target.value); setLocSale('') }} className="w-44">
@@ -225,8 +245,12 @@ export default function BaoCaoPage({ currentProfile }) {
                   </section>
                   )}
 
-                  {/* Ma trận chốt đơn: chỉ leader và quản trị (SRS CRM-09.1) */}
-                  {quanLyTQ && maTran && <MaTranChotDon maTran={maTran} />}
+                  {/* Ma trận chốt đơn: chỉ leader và quản trị (SRS CRM-09.1). SRS.3 CRM-20.02: Tất cả = cả 2 bảng,
+                      chọn 1 phân loại = chỉ bảng của phân loại đó */}
+                  {quanLyTQ && maTran && locPhanLoai !== 'marketing' && <MaTranChotDon maTran={maTran} />}
+                  {quanLyTQ && maTranMkt && locPhanLoai !== 'tu_tim' && (
+                    <MaTranChotDon maTran={maTranMkt} tieuDe="Bảng ma trận KH theo nguồn Marketing - vùng miền" tenNguon="nguồn data MKT" />
+                  )}
                 </>
               )
             })()}

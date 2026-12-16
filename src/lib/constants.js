@@ -3,10 +3,31 @@ export const NEN_TANG_OPTIONS = [
   { value: 'tiktok', label: 'TikTok Shop', className: 'bg-teal-50 text-teal-500 border border-teal-500/30' },
 ]
 
+// Dịch vụ quan tâm (SRS.3 CRM-17.03) — cột dich_vu (mảng, tối đa 1 giá trị). Cố định 2 lựa chọn, database cũng chặn giá trị khác.
 export const DICH_VU_OPTIONS = [
-  { value: 'mua_ban', label: 'Mua bán', className: 'bg-violet-100 text-violet-700 border border-violet-300' },
-  { value: 'uy_thac', label: 'Uỷ thác', className: 'bg-sky-100 text-sky-700 border border-sky-300' },
-  { value: 'van_chuyen', label: 'Vận chuyển', className: 'bg-amber-100 text-amber-700 border border-amber-300' },
+  { value: 'ky_gui', label: 'Ký gửi', className: 'bg-sky-100 text-sky-700 border border-sky-300' },
+  { value: 'order', label: 'Order', className: 'bg-violet-100 text-violet-700 border border-violet-300' },
+]
+
+// Phân loại khách (SRS.3 CRM-17.01) — cột phan_loai. Khách cũ (trước SRS.3) đều là Tự tìm.
+export const PHAN_LOAI_OPTIONS = [
+  { value: 'marketing', label: 'Marketing', className: 'bg-fuchsia-50 text-fuchsia-700 border border-fuchsia-300' },
+  { value: 'tu_tim', label: 'Tự tìm', className: 'bg-slate-50 text-slate-600 border border-slate-300' },
+]
+export const phanLoaiCua = (c) => c?.phan_loai || 'tu_tim'
+
+// Nguồn data MKT (SRS.3 CRM-17.02) — cột nguon_mkt, chỉ khách Marketing. Khác "Nguồn tự tìm" (kenh_nguon).
+export const NGUON_MKT_OPTIONS = [
+  { value: 'facebook', label: 'Facebook' },
+  { value: 'zalo', label: 'Zalo' },
+  { value: 'hotline', label: 'Hotline' },
+  { value: 'event', label: 'Event' },
+]
+
+// Lý do bỏ (SRS.3 CRM-18.01) — cột ly_do_bo, bắt buộc khi chuyển khách sang "KH bỏ"
+export const LY_DO_BO_OPTIONS = [
+  { value: 'khong_tiem_nang', label: 'KH không tiềm năng' },
+  { value: 'ly_do_khac', label: 'KH bỏ lý do khác' },
 ]
 
 // 34 tỉnh, thành phố hiện hành (sau sắp xếp đơn vị hành chính 2025)
@@ -52,7 +73,8 @@ export const NGUON_KHACH_OPTIONS = [
   { value: 'khac', label: 'Khác' },
 ]
 
-// Nguồn khách hàng theo kênh (SRS CRM-02) — cột kenh_nguon, khác "Nguồn khách" cũ (nguon_khach) ở trên. Đúng 4 lựa chọn.
+// Nguồn tự tìm (SRS CRM-02; SRS.3 đổi tên từ "Nguồn khách hàng") — cột kenh_nguon, chỉ khách Tự tìm.
+// Khác "Nguồn khách" cũ (nguon_khach) ở trên. Đúng 4 lựa chọn.
 export const KENH_NGUON_OPTIONS = [
   { value: 'facebook', label: 'Facebook' },
   { value: 'shopee', label: 'Shopee' },

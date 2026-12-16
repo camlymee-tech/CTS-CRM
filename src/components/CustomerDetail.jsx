@@ -5,7 +5,7 @@ import { X, Phone, Plus, Link2, Store, HandHeart } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { layNhanSu } from '../lib/nhanSu'
 import { loiDeHieu } from '../lib/loi'
-import { laAdmin, laLeader, laQuanLy, nhanSuXemDuoc } from '../lib/quyen'
+import { laAdmin, laLeader, laMarketing, laQuanLy, nhanSuXemDuoc } from '../lib/quyen'
 import { Button, Select, Badge } from './ui'
 import { useTrangThai } from '../lib/StatusContext'
 import OrderForm from './OrderForm'
@@ -13,9 +13,9 @@ import DanhSachBaoGia from './DanhSachBaoGia'
 import { BaoGiaEditor } from './BaoGiaPage'
 import { goiQuaCallio } from '../lib/callioExtension'
 import { ngayLocal, homNayLocal, congNgay } from '../lib/ngay'
-import { maChuaLienHe, maCanGoiLai } from '../lib/nhacViec'
+import { maChuaLienHe, maCanGoiLai, maKhBo } from '../lib/nhacViec'
 import { chuanSo, kiemTraSdt } from '../lib/sdt'
-import { formatVnd } from '../lib/constants'
+import { formatVnd, PHAN_LOAI_OPTIONS, phanLoaiCua, classOf, labelOf } from '../lib/constants'
 import TabThongTin, { Field } from './hoSoKhach/TabThongTin'
 import { DanhSachChamSoc, AddInteraction } from './hoSoKhach/TabChamSoc'
 import NhatKyCuocGoi, { XacNhanGoi } from './hoSoKhach/TabCuocGoi'
@@ -57,7 +57,8 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
   const [hoiGoi, setHoiGoi] = useState(false)   // hộp xác nhận trước khi gọi qua Callio
   // Leader sửa được khách của sale thuộc các phòng mình quản lý
   const cuaTeam = laLeader(currentProfile) && !!customer.sale_id && !!nhanSuXemDuoc(currentProfile, profiles)?.has(customer.sale_id)
-  const suaDuoc = cuaMinh || cuaTeam || isAdmin || chung || !customer.sale_id
+  // Marketing: database chỉ trả khách Marketing, và cho sửa mọi khách Marketing (SRS.3 CRM-16.02)
+  const suaDuoc = cuaMinh || cuaTeam || isAdmin || laMarketing(currentProfile) || chung || !customer.sale_id
 
   // oxlint-disable-next-line react-hooks/exhaustive-deps, react/set-state-in-effect -- tải lại khi mở hồ sơ khác
   useEffect(() => { load() }, [customer.id])
@@ -123,6 +124,10 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
     ngay_cham_soc_tiep_theo: customer.ngay_cham_soc_tiep_theo || '',
     trang_thai_cham_soc: customer.trang_thai_cham_soc || '',
     kenh_nguon: customer.kenh_nguon || '',
+    phan_loai: phanLoaiCua(customer),
+    nguon_mkt: customer.nguon_mkt || '',
+    ly_do_bo: customer.ly_do_bo || '',       // giữ lý do cũ (nếu có) để khách quay lại "KH bỏ" thì hiện sẵn
+    ghi_chu_bo: customer.ghi_chu_bo || '',
     ten_tieu_de_bena: customer.ten_tieu_de_bena || '',
     nguoi_dai_dien: customer.nguoi_dai_dien || '',
     chuc_vu: customer.chuc_vu || '',
@@ -138,6 +143,8 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
   // Chọn trạng thái ở cột trái chỉ đưa vào phần chờ lưu của tab Thông tin; bấm "Lưu thông tin" mới ghi cùng các ô khác.
   const maChua = maChuaLienHe(statuses)
   const maHen = maCanGoiLai(statuses)   // "KH đã gửi báo giá", "KH hẹn đi đơn": bắt buộc ngày Chăm sóc tiếp theo
+  const maBo = maKhBo(statuses)          // "KH bỏ": bắt buộc Lý do bỏ + Ghi chú (SRS.3 CRM-18.01)
+  const dangChonBo = maBo.includes(formTT.trang_thai_cham_soc)
   // Khách đang "Chưa liên hệ" chỉ đổi được trạng thái khi Callio có cuộc gọi nghe máy; quản lý được mở khoá tay
   const coNgheMay = (cuocGoi || []).some((c) => c.trang_thai === 'nghe_may')
   const [moKhoaTay, setMoKhoaTay] = useState(false)
@@ -180,6 +187,13 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
       setLoiTT(`Trạng thái "${tenTrangThai(ttMoi)}" cần có ngày Chăm sóc tiếp theo.`)
       return
     }
+    // Chuyển mới sang "KH bỏ", hoặc đang bỏ mà sửa lý do → phải đủ lý do + ghi chú (database cũng chặn)
+    const doiLyDo = (formTT.ly_do_bo || '') !== (customer.ly_do_bo || '') || (formTT.ghi_chu_bo || '') !== (customer.ghi_chu_bo || '')
+    if (dangChonBo && (!maBo.includes(customer.trang_thai_cham_soc) || doiLyDo)) {
+      if (!formTT.ly_do_bo) { setLoiTT('Chuyển sang "KH bỏ" cần chọn Lý do bỏ.'); return }
+      if (!formTT.ghi_chu_bo.trim()) { setLoiTT('Chuyển sang "KH bỏ" cần nhập Ghi chú KH bỏ.'); return }
+    }
+    if (formTT.phan_loai === 'marketing' && !formTT.nguon_mkt) { setLoiTT('Khách Marketing cần chọn Nguồn data MKT.'); return }
     const ngayMoi = formTT.ngay_cham_soc_tiep_theo
     if (ngayMoi && ngayMoi !== (customer.ngay_cham_soc_tiep_theo || '') && ngayMoi < homNayLocal()) {
       setLoiTT('Ngày chăm sóc tiếp theo không được là ngày đã qua.')
@@ -192,6 +206,12 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
       if (!Array.isArray(patch[k]) && patch[k] === '') patch[k] = null
     }
     if (!patch.trang_thai_cham_soc) delete patch.trang_thai_cham_soc
+    // Mỗi phân loại một ô nguồn: Marketing → Nguồn data MKT, Tự tìm → Nguồn tự tìm (database cũng chặn lẫn)
+    if (patch.phan_loai === 'marketing') patch.kenh_nguon = null
+    else patch.nguon_mkt = null
+    // Không đổi gì ở phần lý do bỏ thì không gửi (khách bỏ cũ chưa có lý do không bị bắt nhập khi sửa ô khác)
+    if (!doiLyDo) { delete patch.ly_do_bo; delete patch.ghi_chu_bo }
+    else if (patch.ghi_chu_bo) patch.ghi_chu_bo = patch.ghi_chu_bo.trim()
     // Chưa chạy migration 51 thì khách không có cột kenh_nguon → không gửi cột này, tránh lỗi lưu
     if (!('kenh_nguon' in customer)) delete patch.kenh_nguon
     const truoc = customer.trang_thai_cham_soc
@@ -250,7 +270,10 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
             </div>
           </div>
 
-          <p className="mt-3 text-xs font-medium uppercase tracking-wide text-ink-400">{customer.ma_khach}</p>
+          <p className="mt-3 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-ink-400">
+            {customer.ma_khach}
+            <Badge className={`normal-case ${classOf(PHAN_LOAI_OPTIONS, phanLoaiCua(customer))}`}>{labelOf(PHAN_LOAI_OPTIONS, phanLoaiCua(customer))}</Badge>
+          </p>
           <h2 className="font-display text-lg font-bold leading-tight text-navy-900">{customer.ten_khach}</h2>
 
           <div className="mt-2 flex flex-col gap-1.5 text-sm">
@@ -303,7 +326,9 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
                   </p>
                 )}
                 {doiTrangThaiChoLuu && (
-                  <p className="mt-1 text-xs text-amber-700">Chưa lưu — bấm "Lưu thông tin" ở tab Thông tin.</p>
+                  <p className="mt-1 text-xs text-amber-700">
+                    Chưa lưu — {dangChonBo ? 'chọn Lý do bỏ, nhập Ghi chú rồi ' : ''}bấm "Lưu thông tin" ở tab Thông tin.
+                  </p>
                 )}
               </>
             ) : (
@@ -360,7 +385,7 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
               {tab === 'thong_tin' && (
                 <TabThongTin customer={customer} suaDuoc={suaDuoc} formTT={formTT} setFormTT={setFormTT}
                   onLuu={luuThongTin} dangLuuTT={dangLuuTT} luuXongTT={luuXongTT} loiTT={loiTT}
-                  nhacNgay={nhacNgay} coKenhNguon={'kenh_nguon' in customer}
+                  nhacNgay={nhacNgay} coKenhNguon={'kenh_nguon' in customer} hienLyDoBo={dangChonBo}
                   currentProfile={currentProfile} profiles={profiles} />
               )}
 

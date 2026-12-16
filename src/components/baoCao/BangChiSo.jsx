@@ -1,6 +1,6 @@
 // Các bảng chỉ số theo SRS CRM-06..09 trên tab Tổng quan (chỉ hiển thị — số liệu tính ở lib/chiSoBaoCao.js, lib/baoCao.js):
 // Hiệu suất công việc chung (+ popup Giải thích), So sánh các phòng, Chi tiết từng phòng — từng sale, Ma trận chốt đơn.
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Info } from 'lucide-react'
 import { Modal } from '../ui'
 import { hienPt2 } from '../../lib/baoCao'
@@ -176,8 +176,10 @@ export function BangChiTietPhong({ chiTiet }) {
 }
 
 // ===== Ma trận chốt đơn theo Nguồn KH – Vùng miền (SRS CRM-09) =====
-export function MaTranChotDon({ maTran }) {
+export function MaTranChotDon({ maTran, tieuDe = 'Bảng ma trận KH theo nguồn tự tìm - vùng miền', tenNguon = 'nguồn khách hàng' }) {
   const [kieu, setKieu] = useState('so')   // 'so' = Số lượng (mặc định) · 'tl' = Tỷ lệ
+  const nhom = useId()   // mỗi ma trận một nhóm radio riêng (trang có thể có 2 ma trận)
+  const COT = maTran.cot || KENH_NGUON_OPTIONS
   const o = 'border border-slate-200 px-4 py-2.5'
   const tl = kieu === 'tl' ? tyLeMaTran(maTran) : null
   const oSo = (i, j) => (tl ? hienPhanVan(tl.o[i][j]) : so(maTran.so[i][j]))
@@ -188,11 +190,11 @@ export function MaTranChotDon({ maTran }) {
   return (
     <section className="rounded-2xl bg-white p-5 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-base font-semibold text-navy-900">Ma trận chốt đơn theo Nguồn KH – Vùng miền</h2>
+        <h2 className="font-display text-base font-semibold text-navy-900">{tieuDe}</h2>
         <div className="flex items-center gap-4 text-sm">
           {[['so', 'Số lượng'], ['tl', 'Tỷ lệ']].map(([v, ten]) => (
             <label key={v} className="flex cursor-pointer items-center gap-1.5">
-              <input type="radio" name="kieu-ma-tran" checked={kieu === v} onChange={() => setKieu(v)} /> {ten}
+              <input type="radio" name={nhom} checked={kieu === v} onChange={() => setKieu(v)} /> {ten}
             </label>
           ))}
         </div>
@@ -202,7 +204,7 @@ export function MaTranChotDon({ maTran }) {
           <thead>
             <tr className="bg-navy-900 font-semibold text-white">
               <th className={`${o} text-left`}>Vùng</th>
-              {KENH_NGUON_OPTIONS.map((k) => <th key={k.value} className={`${o} text-center`}>{k.label}</th>)}
+              {COT.map((k) => <th key={k.value} className={`${o} text-center`}>{k.label}</th>)}
               <th className={`${o} text-center`}>{tenTong}</th>
             </tr>
           </thead>
@@ -210,22 +212,22 @@ export function MaTranChotDon({ maTran }) {
             {DS_MIEN.map((m, i) => (
               <tr key={m} className="bg-white">
                 <td className={`${o} font-semibold text-navy-900`}>{m}</td>
-                {KENH_NGUON_OPTIONS.map((k, j) => <td key={k.value} className={`${o} text-center`}>{oSo(i, j)}</td>)}
+                {COT.map((k, j) => <td key={k.value} className={`${o} text-center`}>{oSo(i, j)}</td>)}
                 <td className={`${o} bg-slate-50 text-center font-semibold`}>{oHang(i)}</td>
               </tr>
             ))}
             <tr className="bg-slate-100 font-bold text-navy-900">
               <td className={o}>{tenTong}</td>
-              {KENH_NGUON_OPTIONS.map((k, j) => <td key={k.value} className={`${o} text-center`}>{oCot(j)}</td>)}
+              {COT.map((k, j) => <td key={k.value} className={`${o} text-center`}>{oCot(j)}</td>)}
               <td className={`${o} text-center`}>{oTong}</td>
             </tr>
           </tbody>
         </table>
       </div>
       <p className="mt-2 text-xs text-ink-400">
-        Chỉ tính khách đã chốt có đủ nguồn khách hàng và tỉnh / thành.
+        Chỉ tính khách đã chốt có đủ {tenNguon} và tỉnh / thành.
         {maTran.thieu > 0 && ` ${so(maTran.thieu)} khách chốt chưa đủ thông tin nên không tính.`}
-        {tl && ' Ô Miền Nam – Website = 100% trừ 11 ô còn lại để tổng luôn đúng 100%.'}
+        {tl && ` Ô Miền Nam – ${COT[COT.length - 1].label} = 100% trừ 11 ô còn lại để tổng luôn đúng 100%.`}
       </p>
     </section>
   )

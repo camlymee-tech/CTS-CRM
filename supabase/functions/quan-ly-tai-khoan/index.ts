@@ -46,10 +46,12 @@ Deno.serve(async (req) => {
       if (!p.email || !p.password || !p.full_name) return reply({ error: 'Thiếu họ tên, email hoặc mật khẩu.' }, 400)
       if (String(p.password).length < 6) return reply({ error: 'Mật khẩu cần ít nhất 6 ký tự.' }, 400)
       // Leader chỉ tạo được sale, thuộc một trong các phòng mình quản lý
-      const vaiTro = laLeader ? 'sale' : (['admin', 'leader', 'sale'].includes(p.role) ? p.role : 'sale')
+      const vaiTro = laLeader ? 'sale' : (['admin', 'leader', 'sale', 'marketing'].includes(p.role) ? p.role : 'sale')
+      // Quản trị và Marketing (SRS.3) không thuộc phòng ban nào
+      const khongPhong = vaiTro === 'admin' || vaiTro === 'marketing'
       const phongBan = laLeader ? (trongTeam(p.phong_ban) ? p.phong_ban : phongCuaToi[0]) : String(p.phong_ban || '').trim()
-      if (vaiTro !== 'admin' && !phongBan) return reply({ error: 'Cần chọn phòng ban cho Sale và Leader.' }, 400)
-      if (vaiTro !== 'admin') {
+      if (!khongPhong && !phongBan) return reply({ error: 'Cần chọn phòng ban cho Sale và Leader.' }, 400)
+      if (!khongPhong) {
         const { data: pb } = await admin.from('phong_ban').select('id').eq('ten', phongBan).maybeSingle()
         if (!pb) return reply({ error: 'Phòng ban này chưa được tạo. Quản trị viên cần tạo phòng ban trước.' }, 400)
       }
@@ -65,7 +67,7 @@ Deno.serve(async (req) => {
       // Trigger handle_new_user tạo dòng profiles; upsert để chắc chắn có đủ thông tin
       const { error: pe } = await admin.from('profiles').upsert({
         id, email: p.email, full_name: p.full_name,
-        ma_sale: p.ma_sale || null, role: vaiTro, phong_ban: vaiTro === 'admin' ? null : phongBan, active: true,
+        ma_sale: p.ma_sale || null, role: vaiTro, phong_ban: khongPhong ? null : phongBan, active: true,
         sdt: p.sdt || null, sdt_lam_viec: p.sdt_lam_viec || null,
         ngay_sinh: p.ngay_sinh || null, ngay_vao_cty: p.ngay_vao_cty || null, link_fb: p.link_fb || null,
       })
@@ -92,6 +94,7 @@ Deno.serve(async (req) => {
       const patch: Record<string, unknown> = {}
       for (const k of cho) if (body.patch && k in body.patch) patch[k] = body.patch[k]
       if (laAdmin && body.patch) for (const k of ['role', 'phong_ban']) if (k in body.patch) patch[k] = body.patch[k]
+      if (patch.role === 'marketing') patch.phong_ban = null   // Marketing không thuộc phòng ban nào (SRS.3)
       if (id === caller.user.id && patch.active === false) return reply({ error: 'Bạn không thể tự khoá tài khoản của chính mình.' }, 400)
       const { error } = await admin.from('profiles').update(patch).eq('id', id)
       if (error) return reply({ error: error.message }, 500)

@@ -1,27 +1,23 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
-import { NGUON_KHACH_OPTIONS, DICH_VU_OPTIONS, DA_AN } from './constants'
+import { NGUON_KHACH_OPTIONS, DA_AN } from './constants'
 
-// Danh mục có thể thêm / sửa / ẩn trong app: Nguồn khách và Dịch vụ quan tâm
-export const DANH_MUC = {
+// Nhãn tuỳ chỉnh của "Nguồn khách" cũ (cột nguon_khach, chỉ còn hiện ở file Excel) lưu trong bảng danh_muc.
+// Dịch vụ quan tâm từ SRS.3 cố định Ký gửi / Order (database chặn giá trị khác) nên không còn sửa trong app;
+// các dòng danh_muc loại 'dich_vu' cũ (Mua bán, Uỷ thác) giữ nguyên trong database, không dùng nữa.
+const DANH_MUC = {
   nguon_khach: { ten: 'Nguồn khách', mang: NGUON_KHACH_OPTIONS, cot: 'nguon_khach', mang_cot: false },
-  dich_vu: { ten: 'Dịch vụ', mang: DICH_VU_OPTIONS, cot: 'dich_vu', mang_cot: true },
 }
 
 // Bản gốc (mặc định) chụp lại trước khi bị ghi đè
 const MAC_DINH = {
   nguon_khach: NGUON_KHACH_OPTIONS.map((o) => ({ ...o })),
-  dich_vu: DICH_VU_OPTIONS.map((o) => ({ ...o })),
 }
 const CLASS_TUY_CHINH = 'bg-slate-100 text-slate-600 border border-slate-300'
-
-export function macDinhCua(loai) { return MAC_DINH[loai] }
 
 let hang = []          // các dòng trong database
 let phienBan = 0
 const nguoiNghe = new Set()
-
-export function dongTuyChinh() { return hang }
 
 // Ghép mặc định + dòng trong database, ghi đè thẳng vào các mảng mà cả app đang dùng
 function ghep() {

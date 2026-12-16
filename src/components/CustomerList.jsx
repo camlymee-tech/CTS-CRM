@@ -2,22 +2,21 @@
 // Bộ lọc: khachHang/BoLocKhach · một dòng bảng: khachHang/DongKhach · logic lọc / Excel: lib/danhSachKhach.
 import { layHet, loiDauTien } from '../lib/layHet'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Plus, Trash2, Settings2, ListPlus, Columns3, Download, UserRoundCheck } from 'lucide-react'
+import { Plus, Trash2, Settings2, Columns3, Download, UserRoundCheck } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { layNhanSu } from '../lib/nhanSu'
 import { loiDeHieu } from '../lib/loi'
 import { Button, Phantrang, CanhBaoTaiThieu } from './ui'
 import CustomerForm from './CustomerForm'
 import CustomerDetail from './CustomerDetail'
-import OrderForm from './OrderForm'
 import StatusesModal from './StatusesModal'
-import DanhMucModal from './DanhMucModal'
 import TaiKhachLenModal from './TaiKhachLenModal'
 import ChiaKhachModal from './ChiaKhachModal'
 import BoLocKhach from './khachHang/BoLocKhach'
 import DongKhach from './khachHang/DongKhach'
 import { ThResize, StatCard } from './khachHang/PhanTu'
-import { laAdmin, laQuanLy, nhanSuXemDuoc, locNhanSu } from '../lib/quyen'
+import { laAdmin, laMarketing, laQuanLyKhach, nhanSuXemDuoc, locNhanSu } from '../lib/quyen'
+import { maChuaLienHe } from '../lib/nhacViec'
 import { useTrangThai } from '../lib/StatusContext'
 import { chuanSo } from '../lib/sdt'
 import {
@@ -34,11 +33,13 @@ import { NGUON_KHACH_OPTIONS, labelOf } from '../lib/constants'
 // + cột "Chăm sóc" (trạng thái, lịch hẹn tiếp theo, số lượt đã chăm sóc)
 const COT = [
   { key: 'stt', label: '#' },
+  { key: 'phan_loai', label: 'Phân loại' },   // SRS.3: luôn đứng ngay trước cột Tên khách hàng
   { key: 'sdt', label: 'Điện thoại', sapXep: 'sdt' },
   { key: 'sale', label: 'Tên sale', sapXep: 'sale' },
   { key: 'phong_ban', label: 'Phòng ban' },
   { key: 'trao_doi', label: 'Trao đổi gần nhất', sapXep: 'trao_doi' },
   { key: 'cham_soc', label: 'Trạng thái' },
+  { key: 'dich_vu', label: 'Dịch vụ' },        // SRS.3: Dịch vụ quan tâm (Ký gửi / Order)
   { key: 'khu_vuc', label: 'Khu vực', macDinh: false },
   { key: 'nen_tang', label: 'Nền tảng', macDinh: false },
   { key: 'loai', label: 'Loại', macDinh: false },
@@ -50,13 +51,11 @@ const COT = [
 const KHOA_LUU_COT = 'tuki_cot_khach_v4'   // đổi khoá để áp bộ cột mặc định mới 1 lần
 
 export default function CustomerList({ currentProfile }) {
-  const { options: TRANG_THAI, tenTrangThai, maHoanHuy } = useTrangThai()
+  const { options: TRANG_THAI, statuses, tenTrangThai, maHoanHuy } = useTrangThai()
   // Dữ liệu lần trước mở trang (nếu có): hiện ngay, tải bản mới ở nền (lib/nhoTrang)
   const [nhoBanDau] = useState(() => docNho('khach-hang', currentProfile.id))
   const daCoDuLieu = useRef(!!nhoBanDau)
   const [quanLyTT, setQuanLyTT] = useState(false)
-  const [quanLyDM, setQuanLyDM] = useState(false)
-  const [donMoiKhach, setDonMoiKhach] = useState(null)
 
   const [cotHien, setCotHien] = useState(() => {
     try {
@@ -111,7 +110,6 @@ export default function CustomerList({ currentProfile }) {
   const phongBanCua = (id) => profiles.find((p) => p.id === id)?.phong_ban || ''
   const [showForm, setShowForm] = useState(false)
   const [taiLen, setTaiLen] = useState(false)
-  const [editingCustomer, setEditingCustomer] = useState(null)
   const [viewingCustomer, setViewingCustomer] = useState(null)
   // Hồ sơ đang mở ghi lên địa chỉ web (…/#/khach-hang/<id>) để F5 vẫn mở lại và gửi link cho đồng nghiệp được
   function moHoSo(c) {
@@ -128,7 +126,7 @@ export default function CustomerList({ currentProfile }) {
   useEffect(() => { loadProfiles(); loadCustomers() }, [])
 
   async function xoaKhach(c) {
-    const canhBao = isAdmin
+    const canhBao = xemHet
       ? `Xoá khách "${c.ten_khach}"?\n\nToàn bộ ĐƠN DỊCH VỤ, HỢP ĐỒNG, lịch sử chăm sóc và nhật ký của khách này cũng bị xoá vĩnh viễn. Doanh số từ khách này sẽ không còn trong báo cáo. Không khôi phục được.`
       : `Xoá khách "${c.ten_khach}"?\n\nToàn bộ lịch sử chăm sóc và nhật ký của khách này cũng bị xoá. Không khôi phục được.`
     if (!window.confirm(canhBao)) return
@@ -205,6 +203,19 @@ export default function CustomerList({ currentProfile }) {
   }, [loading, dangTaiCot, loiTai, customers, tomTat, donHang, profiles, currentProfile.id])
 
   const isAdmin = laAdmin(currentProfile)
+  const mkt = laMarketing(currentProfile)
+  const xemHet = isAdmin || mkt          // quản trị: mọi khách · marketing: mọi khách Marketing (database đã lọc)
+  const quanLyKhach = laQuanLyKhach(currentProfile)   // được chia khách, lọc theo sale, giao khách cho người khác
+  const maChua = useMemo(() => maChuaLienHe(statuses), [statuses])
+  // Mốc "bây giờ" cho bộ lọc KH quá 15 phút tiếp cận: cập nhật mỗi 30 giây khi đang bật lọc
+  const [bayGio, setBayGio] = useState(() => Date.now())
+  useEffect(() => {
+    if (!boLoc.qua15) return
+    // oxlint-disable-next-line react/set-state-in-effect -- vừa bật lọc: lấy ngay giờ hiện tại
+    setBayGio(Date.now())
+    const t = setInterval(() => setBayGio(Date.now()), 30000)
+    return () => clearInterval(t)
+  }, [boLoc.qua15])
   const uids = useMemo(() => nhanSuXemDuoc(currentProfile, profiles), [currentProfile, profiles])   // null = xem tất cả
   const dsSale = useMemo(() => locNhanSu(currentProfile, profiles), [currentProfile, profiles])   // admin: tất cả · leader: team · sale: chính mình
 
@@ -238,16 +249,16 @@ export default function CustomerList({ currentProfile }) {
 
   const filtered = useMemo(() => {
     const phongCua = (id) => profiles.find((p) => p.id === id)?.phong_ban || ''
-    return locKhach(nguon, boLoc, { phongBanCua: phongCua })
-  }, [nguon, boLoc, profiles])
+    return locKhach(nguon, boLoc, { phongBanCua: phongCua, maChua, bayGio })
+  }, [nguon, boLoc, profiles, maChua, bayGio])
 
   // Danh sách áp dụng mọi bộ lọc TRỪ bộ lọc trạng thái,
   // để mỗi thẻ trạng thái vẫn hiện đúng số khi đang chọn một trạng thái
   const nenDem = useMemo(() => {
     const phongCua = (id) => profiles.find((p) => p.id === id)?.phong_ban || ''
     const xemDuoc = (id) => uids === null || (!!id && uids.has(id))
-    return locKhach(nguon, boLoc, { phongBanCua: phongCua, xemDuoc, boTrangThai: true })
-  }, [nguon, boLoc, profiles, uids])
+    return locKhach(nguon, boLoc, { phongBanCua: phongCua, xemDuoc, boTrangThai: true, maChua, bayGio })
+  }, [nguon, boLoc, profiles, uids, maChua, bayGio])
 
   const demTheoTrangThai = useMemo(() => {
     const m = {}
@@ -256,7 +267,7 @@ export default function CustomerList({ currentProfile }) {
     return m
   }, [nenDem, TRANG_THAI])
 
-  const dsPhongBan = useMemo(() => [...new Set((laQuanLy(currentProfile) ? dsSale : profiles).map((p) => p.phong_ban).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi')), [dsSale, profiles, currentProfile])
+  const dsPhongBan = useMemo(() => [...new Set((quanLyKhach ? dsSale : profiles).map((p) => p.phong_ban).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi')), [dsSale, profiles, quanLyKhach])
   const profileName = (id) => profiles.find((p) => p.id === id)?.full_name || 'Chưa gán'
 
   const { traoDoi, luotCS, nhatKy: nhatKyGanNhat } = tomTat
@@ -293,9 +304,9 @@ export default function CustomerList({ currentProfile }) {
     XLSX.writeFile(wb, `KhachHang_${ngayLocal(new Date())}.xlsx`)
   }
 
-  // Xoá nhiều khách cùng lúc: chỉ quản trị viên
+  // Xoá nhiều khách cùng lúc: quản trị viên (marketing: với khách Marketing)
   async function xoaNhieu() {
-    if (!isAdmin || daChon.size === 0) return
+    if (!xemHet || daChon.size === 0) return
     const ids = [...daChon]
     const ok = window.confirm(
       `Xoá ${ids.length} khách đã chọn?\n\nToàn bộ ĐƠN DỊCH VỤ, HỢP ĐỒNG, lịch sử chăm sóc và nhật ký của các khách này cũng bị xoá vĩnh viễn. Doanh số từ các khách này sẽ không còn trong báo cáo. Không khôi phục được.`
@@ -341,12 +352,7 @@ export default function CustomerList({ currentProfile }) {
               <Settings2 size={16} /> Trạng thái
             </Button>
           )}
-          {isAdmin && (
-            <Button variant="secondary" onClick={() => setQuanLyDM(true)}>
-              <ListPlus size={16} /> Nguồn & dịch vụ
-            </Button>
-          )}
-          <Button onClick={() => { setEditingCustomer(null); setShowForm(true) }}>
+          <Button onClick={() => setShowForm(true)}>
             <Plus size={16} /> Thêm khách hàng
           </Button>
         </div>
@@ -372,11 +378,11 @@ export default function CustomerList({ currentProfile }) {
         ))}
       </div>
       <p className="px-8 pt-2 text-xs text-ink-400">
-        Tổng khách theo từng trạng thái · {isAdmin ? 'toàn team' : 'khách của bạn'} · thay đổi theo bộ lọc bên dưới · bấm vào thẻ để lọc
+        Tổng khách theo từng trạng thái · {mkt ? 'toàn bộ khách Marketing' : isAdmin ? 'toàn team' : 'khách của bạn'} · thay đổi theo bộ lọc bên dưới · bấm vào thẻ để lọc
       </p>
 
       <BoLocKhach boLoc={boLoc} datLoc={datLoc} xoaLoc={xoaLoc}
-        dsPhongBan={dsPhongBan} dsSaleLoc={laQuanLy(currentProfile) ? dsSale : profiles} />
+        dsPhongBan={dsPhongBan} dsSaleLoc={quanLyKhach ? dsSale : profiles} coLocQua15={quanLyKhach} />
 
       <div className="mx-8 mt-4 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-ink-600">
@@ -389,13 +395,13 @@ export default function CustomerList({ currentProfile }) {
           )}
         </p>
         <div className="flex items-center gap-2">
-          {laQuanLy(currentProfile) && daChon.size > 0 && (
+          {quanLyKhach && daChon.size > 0 && (
             <button type="button" onClick={() => setChiaMode('chon')}
               className="inline-flex items-center gap-1.5 rounded-lg border border-coral-500 bg-coral-500 px-3 py-1.5 text-sm text-white hover:bg-coral-600">
               <UserRoundCheck size={15} /> Chia {daChon.size} khách cho sale
             </button>
           )}
-          {isAdmin && daChon.size > 0 && (
+          {xemHet && daChon.size > 0 && (
             <button type="button" onClick={xoaNhieu}
               className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-sm text-rose-600 hover:bg-rose-50">
               <Trash2 size={15} /> Xoá {daChon.size} khách
@@ -439,8 +445,9 @@ export default function CustomerList({ currentProfile }) {
                   className="h-4 w-4 rounded border-slate-300" title="Chọn / bỏ chọn các khách trên trang này" />
               </th>
               {hien('stt') && <ThResize colKey="stt" doRong={doRong} onResize={luuDoRong}>#</ThResize>}
+              {hien('phan_loai') && <ThResize colKey="phan_loai" doRong={doRong} onResize={luuDoRong}>Phân loại</ThResize>}
               <ThResize colKey="ten" doRong={doRong} onResize={luuDoRong}>Tên khách hàng</ThResize>
-              {COT.filter((c) => c.key !== 'stt' && hien(c.key)).map((c) => (
+              {COT.filter((c) => c.key !== 'stt' && c.key !== 'phan_loai' && hien(c.key)).map((c) => (
                 <ThResize key={c.key} colKey={c.key} doRong={doRong} onResize={luuDoRong}
                   sapXep={c.sapXep} dangSapXep={sapXep.cot === c.sapXep ? sapXep.dir : null}
                   onSapXep={() => doiSapXep(c.sapXep)}
@@ -457,10 +464,10 @@ export default function CustomerList({ currentProfile }) {
             ) : filtered.length === 0 ? (
               <tr><td colSpan={soCot} className="border border-slate-200 px-5 py-8 text-center text-ink-400">Chưa có khách hàng nào phù hợp.</td></tr>
             ) : phanTrang.map((c, idxTrang) => {
-              const cuaMinh = c.sale_id === currentProfile?.id || (!isAdmin && !!c.sale_id && !!uids?.has(c.sale_id))
+              const cuaMinh = c.sale_id === currentProfile?.id || (!xemHet && !!c.sale_id && !!uids?.has(c.sale_id))
               return (
                 <DongKhach key={c.id} c={c} idx={(trang - 1) * moiTrang + idxTrang} hien={hien} doRong={doRong}
-                  dongChon={daChon.has(c.id)} cuaMinh={cuaMinh} coTheXoa={isAdmin || cuaMinh}
+                  dongChon={daChon.has(c.id)} cuaMinh={cuaMinh} coTheXoa={xemHet || cuaMinh}
                   td={traoDoi[c.id]} soCS={luotCS[c.id] || 0} soTrung={demTrung.get(chuanSo(c.sdt)) || 0}
                   nhatKy={nhatKyGanNhat[c.id]} profileName={profileName} phongBan={phongBanCua(c.sale_id)}
                   onMo={() => moHoSo(c)} onChon={() => toggleChon(c.id)}
@@ -474,7 +481,6 @@ export default function CustomerList({ currentProfile }) {
         moiTrang={moiTrang} cacMoiTrang={[20, 50, 100]} setMoiTrang={setMoiTrang} />
 
       {quanLyTT && <StatusesModal onClose={() => setQuanLyTT(false)} />}
-      {quanLyDM && <DanhMucModal onClose={() => setQuanLyDM(false)} />}
 
       {chiaMode && (
         <ChiaKhachModal mode={chiaMode} customers={customers} daChon={daChon} profiles={dsSale}
@@ -482,23 +488,18 @@ export default function CustomerList({ currentProfile }) {
           onDone={() => { setDaChon(new Set()); loadCustomers() }} />
       )}
 
-      {taiLen && (
+      {taiLen && !mkt && (
         <TaiKhachLenModal profiles={dsSale} currentProfile={currentProfile}
           onClose={() => setTaiLen(false)} onDone={loadCustomers} />
       )}
 
       {showForm && (
         <CustomerForm
-          customer={editingCustomer}
-          profiles={laQuanLy(currentProfile) ? dsSale : profiles}
+          profiles={quanLyKhach ? dsSale : profiles}
           currentProfile={currentProfile}
           onTaiFile={() => { setShowForm(false); setTaiLen(true) }}
           onClose={() => setShowForm(false)}
-          onSaved={(khachVuaChot) => {
-            setShowForm(false)
-            loadCustomers()
-            if (khachVuaChot) setDonMoiKhach(khachVuaChot)
-          }}
+          onSaved={() => { setShowForm(false); loadCustomers() }}
         />
       )}
 
@@ -512,15 +513,6 @@ export default function CustomerList({ currentProfile }) {
         />
       )}
 
-      {donMoiKhach && (
-        <OrderForm
-          customer={donMoiKhach}
-          profiles={profiles}
-          currentProfile={currentProfile}
-          onClose={() => setDonMoiKhach(null)}
-          onSaved={() => { setDonMoiKhach(null); loadCustomers() }}
-        />
-      )}
     </div>
   )
 }

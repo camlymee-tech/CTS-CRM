@@ -16,7 +16,7 @@ không tự ý refactor lớn. Mọi chữ hiện cho người dùng viết bằ
 | Việc | Dùng | Đừng |
 |---|---|---|
 | Chuẩn hoá số điện thoại | `chuanSo` trong `src/lib/sdt.js` | tự viết `replace(/\D/g…)` / xử lý đầu 84 |
-| Kiểm tra vai trò | `laAdmin`, `laLeader`, `laSale`, `laQuanLy` trong `src/lib/quyen.js` | viết `role === 'admin'` |
+| Kiểm tra vai trò | `laAdmin`, `laLeader`, `laSale`, `laMarketing`, `laQuanLy` (admin/leader), `laQuanLyKhach` (+ marketing) trong `src/lib/quyen.js` | viết `role === 'admin'` |
 | Ai xem được dữ liệu của ai | `nhanSuXemDuoc`, `locNhanSu`, `phongCuaNguoi` trong `src/lib/quyen.js` (leader quản lý nhiều phòng: `phong_quan_ly` từ bảng `leader_phong_ban`, gắn bởi `ganPhongQuanLy`) | tự lọc theo phòng ban, so `p.phong_ban === me.phong_ban` |
 | Ngày "hôm nay", định dạng ngày, cộng ngày/tháng | `src/lib/ngay.js` (`homNayLocal`, `ngayLocal`, `gioNgay`, `dinhDangNgay`, `congNgay`, `congThang`, `soNgayGiua`) | `new Date().toISOString().slice(0, 10)` — đó là giờ UTC, trước 7h sáng ra ngày hôm qua |
 | Hiện lỗi cho người dùng | `loiDeHieu(error)` trong `src/lib/loi.js` | hiện thẳng `error.message` (tiếng Anh của database) |
@@ -35,7 +35,7 @@ không tự ý refactor lớn. Mọi chữ hiện cho người dùng viết bằ
 - Không có Supabase CLI. Migration là file `supabase/migration_NN_ten.sql`, chạy trong SQL Editor. Từ 14/12 có **Supabase MCP**
   (`.mcp.json`, chỉ nối dự án CTS CRM `blfwakdshhevprrbmwuk`): Claude chạy được SQL — đọc thì tự làm, **ghi / đổi DB thật thì hỏi
   người dùng trước**; vẫn phải lưu file migration vào repo.
-- Đổi database = tạo file migration **số tiếp theo** (hiện mới nhất là 56; `git pull` trước khi đặt số — người khác cũng thêm migration), viết sao cho **chạy lại nhiều lần vẫn an toàn**
+- Đổi database = tạo file migration **số tiếp theo** (hiện mới nhất là 59; `git pull` trước khi đặt số — người khác cũng thêm migration), viết sao cho **chạy lại nhiều lần vẫn an toàn**
   (`create … if not exists`, `drop policy if exists` rồi `create policy`, `create or replace function`).
   Đưa file cho người dùng chạy và nói rõ cần chạy — code mới không tự có bảng/cột mới.
 - `supabase/schema.sql` và các migration trong repo **không đủ** để dựng lại database: thiếu 19, 20, 26, 27, 36 (bảng
@@ -63,6 +63,12 @@ Deploy bằng cách dán code vào Supabase Dashboard → Edge Functions.
   Báo cáo (`BaoCaoPage` + `baoCao/`, số liệu tính ở `lib/baoCao.js`; tab Đánh giá NV mới = `baoCao/DanhGiaNvMoi.jsx`
   + `lib/danhGiaNvMoi.js` + hàm DB `danh_gia_nv_moi`, migration 55), Tính giá bán (`BaoGiaPage`),
   Tài liệu, Đào tạo, Thông báo, Nhân sự (`TeamPage`, chỉ admin/leader).
+- **Vai trò Marketing + phân loại khách (SRS.3, migration 57–59)**: cột `customers.phan_loai` = `marketing` / `tu_tim` (khách cũ = Tự tìm;
+  khách chưa có cột trong bộ nhớ tab → `phanLoaiCua` trong `lib/constants.js` coi là Tự tìm). Marketing chỉ thấy / sửa khách Marketing
+  (RLS `customers_chan_mkt` RESTRICTIVE), không có phòng ban, không có Checklist / Tổng quan / Mục tiêu / Đánh giá NV mới.
+  Nguồn: Tự tìm dùng `kenh_nguon`, Marketing dùng `nguon_mkt`; dịch vụ quan tâm = `dich_vu` (Ký gửi / Order). Lý do bỏ: `ly_do_bo`, `ghi_chu_bo`
+  (database bắt nhập khi chuyển sang KH bỏ — migration 58). Báo cáo mục tiêu và Đánh giá NV mới chỉ tính khách Tự tìm.
+  Tab Báo cáo Marketing = `baoCao/BaoCaoMarketing.jsx` + `lib/baoCaoMarketing.js` + hàm DB `bao_cao_marketing` (trạng thái tại cuối kỳ dựng từ nhật ký).
 - Trang Khách hàng lấy hết khách (qua kho `lib/khoKhach.js`) rồi lọc / phân trang trên trình duyệt (~9.000 khách, 12/2026). Cột nhật ký /
   chăm sóc gần nhất + số lượt lấy qua `lib/tomTatKhach.js` (hàm DB `tom_tat_khach_tu`, migration 56: lần sau chỉ trả khách có hoạt động mới,
   tổng lượt chăm sóc lệch hoặc quá 30 phút thì tải lại hết; chưa có hàm thì dùng `tom_tat_khach` / cách cũ).

@@ -3,7 +3,7 @@ import { User, Users2, Link2, Store, Trash2 } from 'lucide-react'
 import { Badge } from '../ui'
 import { useTrangThai } from '../../lib/StatusContext'
 import { ngayLocal, gioNgay, dinhDangNgay } from '../../lib/ngay'
-import { NEN_TANG_OPTIONS, LOAI_KHACH_OPTIONS, LOAI_TUONG_TAC_OPTIONS, classOf, labelOf } from '../../lib/constants'
+import { NEN_TANG_OPTIONS, LOAI_KHACH_OPTIONS, LOAI_TUONG_TAC_OPTIONS, PHAN_LOAI_OPTIONS, DICH_VU_OPTIONS, phanLoaiCua, classOf, labelOf } from '../../lib/constants'
 
 // Màu vạch dọc bên trái mỗi dòng theo trạng thái chăm sóc (giống vạch xanh ở mẫu)
 const VIEN_TRANG_THAI = {
@@ -31,6 +31,11 @@ export default function DongKhach({ c, idx, hien, doRong, dongChon, cuaMinh, td,
           className="h-4 w-4 rounded border-slate-300" />
       </td>
       {hien('stt') && <td className="border border-slate-200 px-2.5 py-3 text-ink-600">{idx + 1}</td>}
+      {hien('phan_loai') && (
+        <td className="border border-slate-200 px-2.5 py-3">
+          <Badge className={classOf(PHAN_LOAI_OPTIONS, phanLoaiCua(c))}>{labelOf(PHAN_LOAI_OPTIONS, phanLoaiCua(c))}</Badge>
+        </td>
+      )}
       <td className="border border-slate-200 px-2.5 py-3" style={{ maxWidth: doRong.ten || 170 }}>
         <div className="flex items-center gap-3">
           <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-indigo-100 text-indigo-300">
@@ -111,6 +116,13 @@ export default function DongKhach({ c, idx, hien, doRong, dongChon, cuaMinh, td,
                 </span>
               : <span className="text-ink-400">Chưa đặt lịch hẹn</span>}
           </p>
+        </td>
+      )}
+      {hien('dich_vu') && (
+        <td className="border border-slate-200 px-2.5 py-3">
+          {(c.dich_vu || []).length
+            ? <div className="flex flex-wrap gap-1">{c.dich_vu.map((v) => <Badge key={v} className={classOf(DICH_VU_OPTIONS, v)}>{labelOf(DICH_VU_OPTIONS, v)}</Badge>)}</div>
+            : <span className="text-ink-400">—</span>}
         </td>
       )}
       {hien('khu_vuc') && <td className="border border-slate-200 px-2.5 py-3 text-navy-900">{c.khu_vuc || '—'}</td>}

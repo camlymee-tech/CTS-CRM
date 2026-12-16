@@ -4,6 +4,22 @@ import { homNayLocal, ngayLocal, dinhDangNgay } from './ngay'
 import { maChuaLienHe, tinhCanGoiLai, SO_NGAY_GOI_LAI } from './nhacViec'
 import { laAdmin, laLeader, laQuanLy, laSale, nhanSuXemDuoc, phongCuaNguoi } from './quyen'
 import { nhomTrangThai, tomTatKhach, maTranChot, NHOM, CHI_SO } from './chiSoBaoCao'
+import { phanLoaiCua, NGUON_MKT_OPTIONS } from './constants'
+
+// Lọc dữ liệu báo cáo theo phân loại khách (SRS.3 CRM-20.01 / 21.01): '' = tất cả, 'marketing', 'tu_tim'.
+// Lượt chăm sóc / nhật ký / khách chọn gọi lại đi theo phân loại của khách tương ứng. Nhận khách Marketing theo danh sách
+// khách đã tải (khách không có trong danh sách — vd. sale xem số liệu team — coi là Tự tìm, như mọi khách trước SRS.3).
+export function locTheoPhanLoai({ customers, cs, logs, chonMt }, phanLoai) {
+  if (!phanLoai) return { customers, cs, logs, chonMt }
+  const idMkt = new Set(customers.filter((c) => phanLoaiCua(c) === 'marketing').map((c) => c.id))
+  const giu = (id) => (phanLoai === 'marketing') === idMkt.has(id)
+  return {
+    customers: customers.filter((c) => giu(c.id)),
+    cs: cs.filter((x) => giu(x.customer_id)),
+    logs: logs.filter((l) => giu(l.customer_id)),
+    chonMt: chonMt.filter((x) => giu(x.customer_id)),
+  }
+}
 
 // Tỷ lệ 0..1 → "12,34%" (2 số lẻ, kiểu Việt Nam); để trống thì trả chuỗi rỗng
 export const hienPt2 = (v) => (v === '' || v === null || v === undefined ? '' : `${new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v * 100)}%`)
@@ -150,7 +166,9 @@ export function tinhBaoCao({ customers, profiles, cs, logs, soMt, chonMt, status
     ...tomTat(khachKy),
     soSale: (() => { const co = new Set(khachKy.map((c) => c.sale_id)); return dsSaleTQ.filter((s) => !laLeader(s) || co.has(s.id)).length })(),
   }
-  const maTran = quanLyTQ ? maTranChot(khachKy, nhomCua) : null
+  // 2 ma trận (SRS.3 CRM-20.02): nguồn tự tìm chỉ khách Tự tìm, nguồn Marketing chỉ khách Marketing
+  const maTran = quanLyTQ ? maTranChot(khachKy.filter((c) => phanLoaiCua(c) === 'tu_tim'), nhomCua) : null
+  const maTranMkt = quanLyTQ ? maTranChot(khachKy.filter((c) => phanLoaiCua(c) === 'marketing'), nhomCua, NGUON_MKT_OPTIONS, 'nguon_mkt') : null
 
   // So sánh các phòng (admin: mọi phòng · leader: phòng mình quản lý)
   const bangPhong = (() => {
@@ -239,7 +257,7 @@ export function tinhBaoCao({ customers, profiles, cs, logs, soMt, chonMt, status
   const phuDe = `Kỳ: ${tenKy} · ${tenSaleXem || ''}`
 
   return { tuNgay, denNgay, xemChuaChia, dsPhong, thanhVienLoc, maChua, khachKy, demTT, bangPhong, chiTiet, nhomPhong, tatCa, tenKy, phuDe,
-    hieuSuat, maTran, khacTT, quanLyTQ }
+    hieuSuat, maTran, maTranMkt, khacTT, quanLyTQ }
 }
 
 // Dữ liệu file Excel của tab đang xem (đưa thẳng vào xuatBangXlsx)
