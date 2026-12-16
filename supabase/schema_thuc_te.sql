@@ -1,6 +1,6 @@
 -- ============================================================================
 -- CẤU TRÚC DATABASE THẬT — CTS CRM (Supabase, dự án blfwakdshhevprrbmwuk)
--- Ảnh chụp ngày 16/12/2026 (sau migration 57, 58, 59),
+-- Ảnh chụp ngày 16/12/2026 (sau migration 57, 58, 59, 60),
 -- đọc thẳng từ database qua Supabase MCP.
 -- Từng phần đã so mã md5 với database: khớp từng ký tự.
 --
@@ -33,6 +33,8 @@
 --     ly_do_bo / ghi_chu_bo, customer_logs.sale_cu / sale_moi / vai_tro, trigger trg_kiem_tra_khach_srs3,
 --     9 policy *_mkt / customers_chan_mkt. Migration 59 thêm bao_cao_marketing, sửa danh_gia_nv_moi, team_khach.
 --   - Migration 58 (16/12): kiem_tra_khach_srs3 bắt nhập lý do + ghi chú khi chuyển sang KH bỏ.
+--   - Migration 60 (16/12): kiem_tra_khach_srs3 khoá Phân loại sau khi tạo (cả Quản trị), Nguồn data MKT chỉ
+--     tài khoản Marketing đổi được, bỏ bắt buộc Dịch vụ quan tâm.
 -- ============================================================================
 
 
@@ -1193,23 +1195,27 @@ begin
     if v_nguoi and not la_marketing() and new.phan_loai <> 'tu_tim' then
       raise exception 'PHAN_LOAI: Chỉ tài khoản Marketing mới tạo được khách phân loại Marketing';
     end if;
-    -- Khách Marketing luôn tạo qua form: bắt buộc nguồn MKT, dịch vụ quan tâm, sale phụ trách
-    -- (khách Tự tìm không bắt ở đây vì file tải lên theo mẫu SRS.1 không có cột dịch vụ — form vẫn bắt)
+    -- Khách Marketing luôn tạo qua form: bắt buộc nguồn MKT, sale phụ trách (dịch vụ quan tâm không bắt buộc — 16/12/2026)
+    -- (khách Tự tìm không bắt ở đây vì file tải lên theo mẫu SRS.1 được để trống nguồn — form vẫn bắt nguồn)
     if new.phan_loai = 'marketing' then
       if new.nguon_mkt is null then raise exception 'THIEU_NGUON: Cần chọn Nguồn data MKT'; end if;
-      if coalesce(cardinality(new.dich_vu), 0) = 0 then raise exception 'THIEU_DICH_VU: Cần chọn Dịch vụ quan tâm'; end if;
       if new.sale_id is null then raise exception 'THIEU_SALE: Cần chọn Sale phụ trách'; end if;
     end if;
     return new;
   end if;
 
-  -- Sửa: chỉ Quản trị đổi được phân loại
-  if new.phan_loai is distinct from old.phan_loai and v_nguoi and not is_admin() then
-    raise exception 'PHAN_LOAI: Chỉ Quản trị mới đổi được phân loại khách';
+  -- Sửa: phân loại chốt khi tạo, không ai đổi được (kể cả Quản trị — 16/12/2026, thay Q01)
+  if new.phan_loai is distinct from old.phan_loai and v_nguoi then
+    raise exception 'PHAN_LOAI: Phân loại khách đã chốt khi tạo, không đổi được';
   end if;
   if new.phan_loai = 'marketing' and new.nguon_mkt is null
      and (new.phan_loai is distinct from old.phan_loai or old.nguon_mkt is not null) then
     raise exception 'THIEU_NGUON: Khách Marketing cần có Nguồn data MKT';
+  end if;
+
+  -- Nguồn data MKT: chỉ tài khoản Marketing đổi được (16/12/2026). Nguồn tự tìm không khoá ở đây.
+  if v_nguoi and new.nguon_mkt is distinct from old.nguon_mkt and not la_marketing() then
+    raise exception 'KHOA_NGUON: Chỉ tài khoản Marketing mới đổi được Nguồn data MKT';
   end if;
 
   -- Chuyển mới sang "KH bỏ", hoặc sửa lý do khi đang bỏ: bắt buộc đủ lý do + ghi chú
