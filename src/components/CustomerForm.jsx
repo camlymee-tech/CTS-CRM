@@ -11,7 +11,7 @@ import { homNayLocal } from '../lib/ngay'
 import { chuanSo, kiemTraSdt } from '../lib/sdt'
 import { loiDeHieu } from '../lib/loi'
 import { layNhanSu } from '../lib/nhanSu'
-import { laMarketing, dsNguoiPhuTrach } from '../lib/quyen'
+import { laMarketing, laSale, dsNguoiPhuTrach } from '../lib/quyen'
 
 export default function CustomerForm({ profiles, currentProfile, onClose, onSaved, onTaiFile }) {
   const { options: TRANG_THAI, statuses, tenTrangThai, classTrangThai } = useTrangThai()
@@ -20,6 +20,9 @@ export default function CustomerForm({ profiles, currentProfile, onClose, onSave
   // Phân loại theo vai trò người tạo (SRS.3 CRM-17.01): Marketing chỉ tạo khách Marketing, vai trò khác chỉ tạo Tự tìm
   const mkt = laMarketing(currentProfile)
   const phanLoai = mkt ? 'marketing' : 'tu_tim'
+  // Sale chỉ được tạo khách cho chính mình (RLS customers_insert) → ô Sale phụ trách chỉ có tên họ, chọn sẵn.
+  // Quản trị / Leader / Marketing vẫn để trống mặc định và phải tự chọn (SRS.3 CRM-17.04).
+  const sale = laSale(currentProfile)
   const [form, setForm] = useState({
     ten_khach: '',
     khu_vuc: '',
@@ -29,7 +32,7 @@ export default function CustomerForm({ profiles, currentProfile, onClose, onSave
     nganh_hang: '',
     nguon: '',           // Nguồn data MKT (khách Marketing) hoặc Nguồn tự tìm (khách Tự tìm)
     dich_vu: '',         // Dịch vụ quan tâm: Ký gửi / Order (bắt buộc, mặc định trống)
-    sale_id: '',         // Sale phụ trách: bắt buộc, mặc định trống
+    sale_id: sale ? currentProfile.id : '',   // Sale phụ trách: bắt buộc, mặc định trống (sale: chính mình)
     ngay_cham_soc_tiep_theo: '',
   })
   const [saving, setSaving] = useState(false)
@@ -38,7 +41,9 @@ export default function CustomerForm({ profiles, currentProfile, onClose, onSave
   const [dangKiemTra, setDangKiemTra] = useState(false)
   const [saleList, setSaleList] = useState({})
   const dsNguon = mkt ? NGUON_MKT_OPTIONS : KENH_NGUON_OPTIONS
-  const dsPhuTrach = dsNguoiPhuTrach(profiles, form.sale_id)
+  const dsPhuTrach = sale
+    ? [{ id: currentProfile.id, nhan: currentProfile.full_name || currentProfile.email || 'Tôi' }]
+    : dsNguoiPhuTrach(profiles, form.sale_id)
 
   const daChot = !!khachTrung?.daChot   // chỉ khách đã CHỐT mới chặn lưu
   const loiSdt = kiemTraSdt(form.sdt)
@@ -153,7 +158,7 @@ export default function CustomerForm({ profiles, currentProfile, onClose, onSave
         <Input label="Link Facebook" value={form.link_fb} onChange={dat('link_fb')} placeholder="https://facebook.com/..." />
         <Input label="Link shop" value={form.link_shop} onChange={dat('link_shop')} placeholder="https://shopee.vn/... hoặc TikTok Shop" />
 
-        <Select label="Sale phụ trách *" value={form.sale_id} onChange={dat('sale_id')}>
+        <Select label="Sale phụ trách *" value={form.sale_id} onChange={dat('sale_id')} disabled={sale}>
           <option value="">-- Chọn người phụ trách --</option>
           {dsPhuTrach.map((o) => <option key={o.id} value={o.id}>{o.nhan}</option>)}
         </Select>
