@@ -145,10 +145,12 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
   const maHen = maCanGoiLai(statuses)   // "KH đã gửi báo giá", "KH hẹn đi đơn": bắt buộc ngày Chăm sóc tiếp theo
   const maBo = maKhBo(statuses)          // "KH bỏ": bắt buộc Lý do bỏ + Ghi chú (SRS.3 CRM-18.01)
   const dangChonBo = maBo.includes(formTT.trang_thai_cham_soc)
-  // Khách đang "Chưa liên hệ" chỉ đổi được trạng thái khi Callio có cuộc gọi nghe máy; quản lý được mở khoá tay
+  // Khách đang "Chưa liên hệ" chỉ đổi được trạng thái khi Callio có cuộc gọi nghe máy; quản lý được mở khoá tay.
+  // Khách Marketing không khoá: sale được tự do đổi trạng thái khách MKT được phân (thống nhất 16/12/2026).
   const coNgheMay = (cuocGoi || []).some((c) => c.trang_thai === 'nghe_may')
   const [moKhoaTay, setMoKhoaTay] = useState(false)
-  const khoaTrangThai = maChua.includes(customer.trang_thai_cham_soc) && !coNgheMay && !moKhoaTay
+  const khoaTrangThai = phanLoaiCua(customer) !== 'marketing'
+    && maChua.includes(customer.trang_thai_cham_soc) && !coNgheMay && !moKhoaTay
   const lyDoKhoa = dangTaiGoi || cuocGoi === null ? 'Đang kiểm tra cuộc gọi trên Callio…'
     : loiGoi ? 'Chưa kiểm tra được cuộc gọi trên Callio nên chưa đổi được trạng thái.'
       : 'Khách chưa có cuộc gọi nghe máy (Callio) nên chưa đổi được trạng thái.'
