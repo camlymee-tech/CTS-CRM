@@ -164,6 +164,12 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
   const camVeChuaLH = !!customer.trang_thai_cham_soc && !maChua.includes(customer.trang_thai_cham_soc) && (coNgheMay || daRoiChuaLH)
   const [nhacNgay, setNhacNgay] = useState(false)   // bôi đỏ ô "Chăm sóc tiếp theo" sau khi tự điền +7 ngày
   const doiTrangThaiChoLuu = formTT.trang_thai_cham_soc !== (customer.trang_thai_cham_soc || '')
+  // Đã chọn trạng thái mới mà chưa bấm "Lưu thông tin" → hỏi lại trước khi đóng / mở hồ sơ khác,
+  // tránh sale tưởng đã đổi (17/12/2026: khách "KH bỏ" chưa lưu, hôm sau vẫn "Chưa liên hệ")
+  function roiHoSoDuoc() {
+    if (!doiTrangThaiChoLuu) return true
+    return window.confirm(`Bạn đã chọn trạng thái "${tenTrangThai(formTT.trang_thai_cham_soc)}" nhưng CHƯA LƯU.\n\nBấm "Huỷ" để ở lại và bấm "Lưu thông tin".\nBấm "OK" để bỏ thay đổi này.`)
+  }
 
   function chonTrangThai(tt) {
     const daLuu = customer.trang_thai_cham_soc || ''
@@ -258,7 +264,7 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
       )}
       <div className="relative grid h-full max-h-[920px] w-full max-w-6xl grid-cols-1 overflow-y-auto overflow-x-hidden rounded-2xl bg-white shadow-2xl sm:grid-cols-[280px_1fr] sm:overflow-hidden">
         {/* Nút đóng: luôn ở góc phải trên của popup */}
-        <button type="button" onClick={onClose} title="Đóng"
+        <button type="button" onClick={() => { if (roiHoSoDuoc()) onClose() }} title="Đóng"
           className="absolute right-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-ink-600 transition hover:bg-rose-100 hover:text-rose-600">
           <X size={20} />
         </button>
@@ -384,7 +390,7 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
                 <TabThongTin customer={customer} suaDuoc={suaDuoc} formTT={formTT} setFormTT={setFormTT}
                   onLuu={luuThongTin} dangLuuTT={dangLuuTT} luuXongTT={luuXongTT} loiTT={loiTT}
                   nhacNgay={nhacNgay} coKenhNguon={'kenh_nguon' in customer} hienLyDoBo={dangChonBo}
-                  currentProfile={currentProfile} profiles={profiles} />
+                  currentProfile={currentProfile} profiles={profiles} roiHoSoDuoc={roiHoSoDuoc} />
               )}
 
               {tab === 'bao_gia' && (

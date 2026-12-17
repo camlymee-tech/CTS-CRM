@@ -11,7 +11,7 @@ import { Button, Select, Input, ChonTinh, ChonTimKiem } from '../ui'
 // nhacNgay: bôi đỏ ô Chăm sóc tiếp theo (vừa tự điền +7 ngày khi chuyển sang báo giá / hẹn đi đơn)
 // coKenhNguon: database đã có cột Nguồn khách hàng (đã chạy migration 51)
 // hienLyDoBo: đang chọn trạng thái "KH bỏ" → hiện ô Lý do bỏ + Ghi chú KH bỏ (SRS.3 CRM-18.01)
-export default function TabThongTin({ customer, suaDuoc, formTT, setFormTT, onLuu, dangLuuTT, luuXongTT, loiTT, nhacNgay, coKenhNguon, hienLyDoBo, currentProfile, profiles }) {
+export default function TabThongTin({ customer, suaDuoc, formTT, setFormTT, onLuu, dangLuuTT, luuXongTT, loiTT, nhacNgay, coKenhNguon, hienLyDoBo, currentProfile, profiles, roiHoSoDuoc }) {
   const loiSdt = kiemTraSdt(formTT.sdt)
   const mkt = formTT.phan_loai === 'marketing'
   const dsPhuTrach = dsNguoiPhuTrach(laLeader(currentProfile) ? locNhanSu(currentProfile, profiles) : profiles, formTT.sale_id)
@@ -23,7 +23,7 @@ export default function TabThongTin({ customer, suaDuoc, formTT, setFormTT, onLu
   const lopKhoa = 'cursor-not-allowed bg-slate-100 text-ink-600'
   return (
     <>
-      {customer.sdt && <HoSoTrung customer={customer} />}
+      {customer.sdt && <HoSoTrung customer={customer} roiHoSoDuoc={roiHoSoDuoc} />}
       {suaDuoc ? (
         <form onSubmit={onLuu} className="space-y-5">
           <div className="grid grid-cols-2 gap-x-4 gap-y-3">
@@ -133,7 +133,7 @@ export function Field({ label, value }) {
 }
 
 // Khung cảnh báo: số điện thoại này có nhiều hồ sơ (do nhiều sale điền)
-function HoSoTrung({ customer }) {
+function HoSoTrung({ customer, roiHoSoDuoc }) {
   const [ds, setDs] = useState([])
   useEffect(() => {
     let huy = false
@@ -167,7 +167,7 @@ function HoSoTrung({ customer }) {
                 <td className={td}>{ngay(r.ngay_tao)}</td>
                 <td className={td}>
                   {dangXem ? <span className="text-sky-700">Đang xem</span>
-                    : r.xem_duoc ? <button type="button" className="text-sky-700 hover:underline" onClick={() => window.dispatchEvent(new CustomEvent('mo-ho-so', { detail: r.id }))}>Mở hồ sơ</button>
+                    : r.xem_duoc ? <button type="button" className="text-sky-700 hover:underline" onClick={() => { if (!roiHoSoDuoc || roiHoSoDuoc()) window.dispatchEvent(new CustomEvent('mo-ho-so', { detail: r.id })) }}>Mở hồ sơ</button>
                     : null}
                 </td>
               </tr>
