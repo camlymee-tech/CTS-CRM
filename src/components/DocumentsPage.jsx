@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Plus, Search, Pin, Pencil, Trash2, ExternalLink, ArrowLeft, Paperclip, Settings2, Check, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Plus, Search, Pin, Pencil, Trash2, ExternalLink, ArrowLeft, Paperclip, Settings2, Check, X, Upload } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { Button, Input, Select, Textarea, Badge, Modal } from './ui'
 import DocumentFiles from './DocumentFiles'
 import { laAdmin, laLeader, laQuanLy } from '../lib/quyen'
 import { loiDeHieu } from '../lib/loi'
+import { GIOI_HAN_MB, taiFileLen } from '../lib/taiFile'
 
 // Danh mục mặc định (dùng khi chưa chạy migration_54 hoặc chưa tải được)
 const MAC_DINH = [
@@ -371,12 +372,24 @@ function DocumentForm({ doc, currentProfile, danhMuc, onClose, onSaved }) {
   const [chonPB, setChonPB] = useState(doc?.phong_ban || (leader && currentProfile.phong_ban ? [currentProfile.phong_ban] : []))
   const [dsPB, setDsPB] = useState([])
   useEffect(() => { supabase.from('phong_ban').select('ten').order('ten').then(({ data }) => setDsPB((data || []).map((x) => x.ten))) }, [])
-  const [saving, setSaving] = useState(false)
+  const [saving, setSaving] = useState(false)   // false | 'luu' | 'file'
   const [error, setError] = useState('')
+  const [fileMoi, setFileMoi] = useState([])   // file chọn sẵn khi tạo mới, tải lên sau khi lưu tài liệu
+  const [loiFile, setLoiFile] = useState('')
+  const chonFileRef = useRef(null)
+
+  function chonFile(e) {
+    const ds = [...(e.target.files || [])]
+    const quaNang = ds.filter((f) => f.size > GIOI_HAN_MB * 1048576)
+    setLoiFile(quaNang.length ? `${quaNang.map((f) => `"${f.name}"`).join(', ')} nặng hơn ${GIOI_HAN_MB}MB nên không chọn được.` : '')
+    const ok = ds.filter((f) => f.size <= GIOI_HAN_MB * 1048576)
+    setFileMoi((cu) => [...cu, ...ok.filter((f) => !cu.some((c) => c.name === f.name && c.size === f.size))])
+    e.target.value = ''
+  }
 
   async function handleSubmit(e) {
     e.preventDefault()
-    setSaving(true)
+    setSaving('luu')
     setError('')
     if (pham === 'pb' && chonPB.length === 0) { setSaving(false); setError('Hãy chọn ít nhất một phòng ban được xem tài liệu này.'); return }
     const payload = {
@@ -386,11 +399,24 @@ function DocumentForm({ doc, currentProfile, danhMuc, onClose, onSaved }) {
       noi_dung: form.noi_dung || null,
       link_ngoai: form.link_ngoai || null,
     }
-    const { error } = isEdit
-      ? await supabase.from('documents').update({ ...payload, updated_at: new Date().toISOString() }).eq('id', doc.id)
-      : await supabase.from('documents').insert({ ...payload, created_by: currentProfile.id })
+    if (isEdit) {
+      const { error } = await supabase.from('documents').update({ ...payload, updated_at: new Date().toISOString() }).eq('id', doc.id)
+      setSaving(false)
+      if (error) { setError(loiDeHieu(error)); return }
+      onSaved()
+      return
+    }
+    const { data: moi, error } = await supabase.from('documents')
+      .insert({ ...payload, created_by: currentProfile.id }).select('id').single()
+    if (error) { setSaving(false); setError(loiDeHieu(error)); return }
+    if (fileMoi.length) {
+      setSaving('file')
+      const loi = await taiFileLen(moi.id, fileMoi)
+      // Tài liệu đã lưu rồi: báo file nào lỗi rồi vẫn đóng form (không để bấm Lưu lần nữa tạo trùng tài liệu)
+      if (loi.length) window.alert('Đã lưu tài liệu, nhưng có file chưa tải lên được:\n\n' + loi.join('\n')
+        + '\n\nMở tài liệu, bấm Sửa để tải lại các file này.')
+    }
     setSaving(false)
-    if (error) { setError(loiDeHieu(error)); return }
     onSaved()
   }
 
@@ -424,9 +450,39 @@ function DocumentForm({ doc, currentProfile, danhMuc, onClose, onSaved }) {
             <DocumentFiles documentId={doc.id} isAdmin onChanged={() => {}} />
           </div>
         ) : (
-          <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-xs text-ink-600">
-            Lưu tài liệu xong, mở lại để tải file PDF, slide, Word, Excel hoặc ảnh lên.
-          </p>
+          <div className="rounded-xl border border-slate-200 p-4">
+            <div className="mb-2 flex items-center justify-between">
+              <p className="text-sm font-medium text-navy-900">
+                File đính kèm {fileMoi.length > 0 && <span className="text-ink-400">({fileMoi.length})</span>}
+              </p>
+              <input ref={chonFileRef} type="file" multiple hidden onChange={chonFile} />
+              <Button type="button" variant="secondary" disabled={!!saving}
+                onClick={() => chonFileRef.current?.click()} className="px-3 py-1.5 text-xs">
+                <Upload size={14} /> Chọn file
+              </Button>
+            </div>
+            {loiFile && <p className="mb-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-600">{loiFile}</p>}
+            {fileMoi.length === 0 ? (
+              <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-sm text-ink-400">
+                Chưa chọn file nào. Có thể chọn PDF, slide, Word, Excel hoặc ảnh (mỗi file tối đa {GIOI_HAN_MB}MB) — file được tải lên khi bấm Lưu.
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {fileMoi.map((f, i) => (
+                  <div key={f.name + f.size} className="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2">
+                    <Paperclip size={15} className="flex-none text-ink-400" />
+                    <p className="min-w-0 flex-1 truncate text-sm text-navy-900">{f.name}</p>
+                    <span className="flex-none text-xs text-ink-400">
+                      {f.size >= 1048576 ? (f.size / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB'}
+                    </span>
+                    <button type="button" disabled={!!saving} aria-label={`Bỏ file ${f.name}`}
+                      onClick={() => setFileMoi(fileMoi.filter((_, j) => j !== i))}
+                      className="flex-none text-ink-400 hover:text-rose-500"><X size={14} /></button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         )}
 
         <div className="rounded-xl border border-slate-200 p-4">
@@ -470,7 +526,9 @@ function DocumentForm({ doc, currentProfile, danhMuc, onClose, onSaved }) {
 
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>Hủy</Button>
-          <Button type="submit" disabled={saving}>{saving ? 'Đang lưu...' : 'Lưu tài liệu'}</Button>
+          <Button type="submit" disabled={!!saving}>
+            {saving === 'file' ? `Đang tải ${fileMoi.length} file lên...` : saving ? 'Đang lưu...' : 'Lưu tài liệu'}
+          </Button>
         </div>
       </form>
     </Modal>
