@@ -6,9 +6,7 @@ import {
 import { supabase } from '../supabaseClient'
 import { Button } from './ui'
 import { loiDeHieu } from '../lib/loi'
-
-const BUCKET = 'tai-lieu'
-const GIOI_HAN_MB = 50
+import { BUCKET, taiFileLen } from '../lib/taiFile'
 
 // Loại file -> icon + cách xem
 function kieuFile(ten = '') {
@@ -70,31 +68,8 @@ export default function DocumentFiles({ documentId, isAdmin, onChanged, bang = '
     if (!ds.length) return
     setDangTai(true)
     setMsg('')
-
-    for (const f of ds) {
-      if (f.size > GIOI_HAN_MB * 1048576) {
-        setMsg(`"${f.name}" nặng hơn ${GIOI_HAN_MB}MB nên bị bỏ qua.`)
-        continue
-      }
-      // Tên file trên kho đặt bằng ký tự an toàn, tên gốc lưu riêng trong database
-      const duoi = (f.name.split('.').pop() || 'dat').toLowerCase()
-      const key = `${thuMuc}${documentId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${duoi}`
-
-      const { error: upErr } = await supabase.storage.from(BUCKET).upload(key, f, {
-        cacheControl: '3600', upsert: false,
-      })
-      if (upErr) { setMsg('Lỗi tải lên: ' + loiDeHieu(upErr)); continue }
-
-      const { error: dbErr } = await supabase.from(bang).insert({
-        [cotKhoa]: documentId,
-        ten_file: f.name,
-        duong_dan: key,
-        loai: f.type || null,
-        kich_thuoc: f.size,
-      })
-      if (dbErr) setMsg('Lỗi lưu thông tin file: ' + loiDeHieu(dbErr))
-    }
-
+    const loi = await taiFileLen(documentId, ds, { bang, cotKhoa, thuMuc })
+    setMsg(loi.join(' '))
     setDangTai(false)
     if (inputRef.current) inputRef.current.value = ''
     load()

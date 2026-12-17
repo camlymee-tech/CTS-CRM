@@ -1,6 +1,6 @@
 -- ============================================================================
 -- CẤU TRÚC DATABASE THẬT — CTS CRM (Supabase, dự án blfwakdshhevprrbmwuk)
--- Ảnh chụp ngày 16/12/2026 (sau migration 57, 58, 59, 60),
+-- Ảnh chụp ngày 16/12/2026 (sau migration 57, 58, 59, 60; 17/12 cập nhật hàm notify_new_document theo migration 61),
 -- đọc thẳng từ database qua Supabase MCP.
 -- Từng phần đã so mã md5 với database: khớp từng ký tự.
 --
@@ -1374,12 +1374,13 @@ begin
     when 'tai_lieu_cong_viec' then 'Tài liệu mới'
     else coalesce((select label from document_categories where value = new.danh_muc), 'Tài liệu mới') end;
 
-  insert into notifications (loai, tieu_de, noi_dung, created_by)
+  insert into notifications (loai, tieu_de, noi_dung, created_by, phong_ban)
   values (
     'tai_lieu',
     ten_danh_muc || ': ' || new.tieu_de,
     coalesce(new.mo_ta, 'Vào mục Tài liệu để xem chi tiết.'),
-    new.created_by
+    new.created_by,
+    nullif(new.phong_ban, '{}')
   );
   return new;
 end;
