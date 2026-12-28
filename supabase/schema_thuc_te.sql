@@ -1,6 +1,7 @@
 -- ============================================================================
 -- CẤU TRÚC DATABASE THẬT — CTS CRM (Supabase, dự án blfwakdshhevprrbmwuk)
--- Ảnh chụp ngày 16/12/2026 (sau migration 57, 58, 59, 60; 17/12 cập nhật hàm notify_new_document theo migration 61),
+-- Ảnh chụp ngày 16/12/2026 (sau migration 57, 58, 59, 60; 17/12 cập nhật hàm notify_new_document theo migration 61;
+-- 28/12 cập nhật quyền customers_select và chỉ mục idx_customers_sdt_chuan theo migration 62, 63),
 -- đọc thẳng từ database qua Supabase MCP.
 -- Từng phần đã so mã md5 với database: khớp từng ký tự.
 --
@@ -637,6 +638,7 @@ CREATE INDEX IF NOT EXISTS idx_logs_hanh_dong_tao ON public.customer_logs USING 
 CREATE INDEX IF NOT EXISTS idx_customers_loai ON public.customers USING btree (loai_khach);
 CREATE INDEX IF NOT EXISTS idx_customers_phan_loai_tao ON public.customers USING btree (phan_loai, created_at);
 CREATE INDEX IF NOT EXISTS idx_customers_sale ON public.customers USING btree (sale_id);
+CREATE INDEX IF NOT EXISTS idx_customers_sdt_chuan ON public.customers USING btree (chuan_hoa_sdt(sdt));
 CREATE INDEX IF NOT EXISTS idx_customers_updated_at ON public.customers USING btree (updated_at);
 CREATE INDEX IF NOT EXISTS idx_customers_trangthai ON public.customers USING btree (trang_thai_cham_soc);
 CREATE INDEX IF NOT EXISTS idx_dao_tao_file_bai ON public.dao_tao_file USING btree (bai_id);
@@ -1859,7 +1861,9 @@ create policy customers_mkt_update on public.customers as permissive for update 
   using ((( SELECT la_marketing() AS la_marketing) AND (phan_loai = 'marketing'::text)))
   with check ((( SELECT la_marketing() AS la_marketing) AND (phan_loai = 'marketing'::text)));
 create policy customers_select on public.customers as permissive for select to public
-  using ((( SELECT is_admin() AS is_admin) OR (sale_id = ( SELECT auth.uid() AS uid)) OR (sale_id IS NULL) OR la_khach_chung(trang_thai_cham_soc, ngay_lien_he_gan_nhat, created_at)));
+  using ((( SELECT is_admin() AS is_admin) OR (sale_id = ( SELECT auth.uid() AS uid)) OR (sale_id IS NULL) OR ((trang_thai_cham_soc IN ( SELECT s.ma
+   FROM customer_statuses s
+  WHERE (s.chung_sau_ngay IS NOT NULL))) AND la_khach_chung(trang_thai_cham_soc, ngay_lien_he_gan_nhat, created_at))));
 create policy customers_update on public.customers as permissive for update to public
   using ((is_admin() OR (sale_id = auth.uid()) OR (sale_id IS NULL) OR la_khach_chung(trang_thai_cham_soc, ngay_lien_he_gan_nhat, created_at)))
   with check ((is_admin() OR (sale_id = auth.uid())));
