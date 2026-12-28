@@ -1,7 +1,8 @@
 -- ============================================================================
 -- CẤU TRÚC DATABASE THẬT — CTS CRM (Supabase, dự án blfwakdshhevprrbmwuk)
 -- Ảnh chụp ngày 16/12/2026 (sau migration 57, 58, 59, 60; 17/12 cập nhật hàm notify_new_document theo migration 61;
--- 28/12 cập nhật quyền customers_select và chỉ mục idx_customers_sdt_chuan theo migration 62, 63),
+-- 28/12 cập nhật quyền customers_select và chỉ mục idx_customers_sdt_chuan theo migration 62, 63;
+-- quyền xem các bảng con, hàm ds_…, tom_tat_khach_tu, moc_doi_trang_thai và 3 chỉ mục …_tao theo migration 64),
 -- đọc thẳng từ database qua Supabase MCP.
 -- Từng phần đã so mã md5 với database: khớp từng ký tự.
 --
@@ -630,15 +631,17 @@ CREATE INDEX IF NOT EXISTS idx_tasks_user_ngay ON public.checklist_tasks USING b
 CREATE INDEX IF NOT EXISTS idx_cuoc_goi_khach ON public.cuoc_goi USING btree (customer_id, bat_dau DESC);
 CREATE INDEX IF NOT EXISTS idx_cuoc_goi_sale ON public.cuoc_goi USING btree (sale_id, bat_dau DESC);
 CREATE INDEX IF NOT EXISTS idx_interactions_customer ON public.customer_interactions USING btree (customer_id);
+CREATE INDEX IF NOT EXISTS idx_interactions_tao ON public.customer_interactions USING btree (created_at);
 CREATE INDEX IF NOT EXISTS idx_issues_customer ON public.customer_issues USING btree (customer_id);
-CREATE INDEX IF NOT EXISTS customer_logs_customer_id_idx ON public.customer_logs USING btree (customer_id);
 CREATE INDEX IF NOT EXISTS customer_logs_user_hanh_dong_idx ON public.customer_logs USING btree (user_id, hanh_dong, created_at);
 CREATE INDEX IF NOT EXISTS idx_logs_customer ON public.customer_logs USING btree (customer_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_logs_hanh_dong_tao ON public.customer_logs USING btree (hanh_dong, created_at);
+CREATE INDEX IF NOT EXISTS idx_logs_tao ON public.customer_logs USING btree (created_at);
 CREATE INDEX IF NOT EXISTS idx_customers_loai ON public.customers USING btree (loai_khach);
 CREATE INDEX IF NOT EXISTS idx_customers_phan_loai_tao ON public.customers USING btree (phan_loai, created_at);
 CREATE INDEX IF NOT EXISTS idx_customers_sale ON public.customers USING btree (sale_id);
 CREATE INDEX IF NOT EXISTS idx_customers_sdt_chuan ON public.customers USING btree (chuan_hoa_sdt(sdt));
+CREATE INDEX IF NOT EXISTS idx_customers_tao ON public.customers USING btree (created_at DESC, id);
 CREATE INDEX IF NOT EXISTS idx_customers_updated_at ON public.customers USING btree (updated_at);
 CREATE INDEX IF NOT EXISTS idx_customers_trangthai ON public.customers USING btree (trang_thai_cham_soc);
 CREATE INDEX IF NOT EXISTS idx_dao_tao_file_bai ON public.dao_tao_file USING btree (bai_id);
@@ -653,7 +656,7 @@ CREATE INDEX IF NOT EXISTS idx_fees_nganh ON public.shopee_fees USING btree (nga
 CREATE UNIQUE INDEX IF NOT EXISTS uq_fees_nganh ON public.shopee_fees USING btree (nganh_1, nganh_2);
 
 
--- ===== 4. HÀM (46 hàm, schema public) =====
+-- ===== 4. HÀM (50 hàm, schema public) =====
 CREATE OR REPLACE FUNCTION public.bao_cao_marketing(p_tu date, p_den date)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -942,13 +945,96 @@ begin
 end;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.ds_don_cua_toi()
+ RETURNS SETOF uuid
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select o.id from orders o where o.sale_id = auth.uid()
+$function$;
+
+CREATE OR REPLACE FUNCTION public.ds_don_xem_duoc()
+ RETURNS SETOF uuid
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_xem uuid[];
+begin
+  if is_admin() then
+    return query select o.id from orders o;
+  elsif la_marketing() then
+    return query select o.id from orders o
+      where o.sale_id = auth.uid()
+         or o.customer_id in (select c.id from customers c where c.phan_loai = 'marketing');
+  else
+    v_xem := ds_nhan_su_xem_duoc() || auth.uid();
+    return query select o.id from orders o where o.sale_id = any(v_xem);
+  end if;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.ds_khach_phu_trach()
+ RETURNS SETOF uuid
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_xem uuid[];
+begin
+  if is_admin() then
+    return query select c.id from customers c;
+  elsif la_marketing() then
+    return query select c.id from customers c where c.phan_loai = 'marketing';
+  else
+    v_xem := ds_nhan_su_xem_duoc() || auth.uid();
+    return query select c.id from customers c where c.sale_id = any(v_xem);
+  end if;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.ds_khach_xem_duoc()
+ RETURNS SETOF uuid
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_xem uuid[];
+begin
+  if is_admin() then
+    return query select c.id from customers c;
+  elsif la_marketing() then
+    return query select c.id from customers c where c.phan_loai = 'marketing';
+  else
+    v_xem := ds_nhan_su_xem_duoc() || auth.uid();
+    return query
+      select c.id from customers c where c.sale_id = any(v_xem)
+      union all
+      select c.id from customers c where c.sale_id is null
+      union all
+      -- khách chung: cùng điều kiện với hàm la_khach_chung, viết thẳng để không gọi hàm cho từng khách
+      select c.id from customers c join customer_statuses s on s.ma = c.trang_thai_cham_soc
+      where s.chung_sau_ngay is not null
+        and coalesce(c.ngay_lien_he_gan_nhat, c.created_at::date) <= current_date - s.chung_sau_ngay
+        and c.sale_id is not null and c.sale_id <> all(v_xem);
+  end if;
+end $function$;
+
 CREATE OR REPLACE FUNCTION public.ds_nhan_su_xem_duoc()
  RETURNS uuid[]
  LANGUAGE sql
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-  select coalesce(array_agg(p.id), '{}') from profiles p where xem_duoc_nhan_su(p.id)
+  select coalesce(array_agg(t.id), '{}')
+  from profiles t
+  where (select is_admin())
+     or t.id = (select auth.uid())
+     or ((select la_leader()) and t.phong_ban is not null and (
+           t.phong_ban = (select me.phong_ban from profiles me where me.id = auth.uid())
+           or t.phong_ban in (select l.phong_ban from leader_phong_ban l where l.leader_id = auth.uid())))
 $function$;
 
 CREATE OR REPLACE FUNCTION public.gen_ma_don()
@@ -1314,12 +1400,14 @@ CREATE OR REPLACE FUNCTION public.moc_doi_trang_thai(p_ma text[])
  STABLE
  SET search_path TO 'public'
 AS $function$
-  select l.customer_id, 'Đổi trạng thái'::text, max(l.created_at)
-  from customer_logs l
-  join customers c on c.id = l.customer_id
-  where l.hanh_dong = 'Đổi trạng thái'
-    and c.trang_thai_cham_soc = any(p_ma)
-  group by l.customer_id
+  select c.id, 'Đổi trạng thái'::text, m.luc
+  from customers c
+  cross join lateral (
+    select l.created_at as luc from customer_logs l
+    where l.customer_id = c.id and l.hanh_dong = 'Đổi trạng thái' and l.created_at is not null
+    order by l.created_at desc limit 1
+  ) m
+  where c.trang_thai_cham_soc = any(p_ma)
 $function$;
 
 CREATE OR REPLACE FUNCTION public.nhap_duoc_san_luong(uid uuid)
@@ -1590,57 +1678,71 @@ $function$;
 
 CREATE OR REPLACE FUNCTION public.tom_tat_khach_tu(p_tu timestamp with time zone DEFAULT NULL::timestamp with time zone)
  RETURNS jsonb
- LANGUAGE sql
+ LANGUAGE plpgsql
  STABLE
  SET search_path TO 'public'
 AS $function$
-  with doi as (
-    select l.customer_id from customer_logs l where p_tu is null or l.created_at >= p_tu
-    union
-    select i.customer_id from customer_interactions i where p_tu is null or i.created_at >= p_tu
-  ),
-  nk as (
-    select distinct on (l.customer_id)
-      l.customer_id, l.hanh_dong, l.user_id, to_json(l.created_at) #>> '{}' as created_at
-    from customer_logs l
-    where l.customer_id in (select doi.customer_id from doi)
-    order by l.customer_id, l.created_at desc, l.id
-  ),
-  cs as (
-    select i.*,
-      coalesce(to_json(i.ngay_thuc_hien) #>> '{}', to_json(i.created_at) #>> '{}', '') as tg
-    from customer_interactions i
-    where i.customer_id in (select doi.customer_id from doi)
-  ),
-  td as (
-    select distinct on (cs.customer_id)
-      cs.customer_id, coalesce(nullif(cs.loai, ''), 'khac') as loai, cs.sale_id, cs.noi_dung, cs.tg
-    from cs
-    order by cs.customer_id, cs.tg collate "C" desc, cs.ngay_thuc_hien desc, cs.id
-  ),
-  dem as (
-    select cs.customer_id, count(*)::int as so from cs group by cs.customer_id
-  ),
-  ids as (
-    select nk.customer_id from nk union select td.customer_id from td
-  )
-  select jsonb_build_object(
-    'luc', to_json(now()) #>> '{}',
-    'tong_cs', (select count(*) from customer_interactions),
-    'ds', coalesce((
-      select jsonb_agg(jsonb_build_array(
-        ids.customer_id,
-        nk.hanh_dong, nk.user_id, nk.created_at,
-        td.loai, td.sale_id, td.noi_dung, td.tg,
-        coalesce(dem.so, 0)
-      ))
-      from ids
-      left join nk on nk.customer_id = ids.customer_id
-      left join td on td.customer_id = ids.customer_id
-      left join dem on dem.customer_id = ids.customer_id
-    ), '[]'::jsonb)
-  )
-$function$;
+declare
+  v_ma uuid[];
+  v_ds jsonb;
+  v_tong bigint;
+begin
+  select count(*) into v_tong from customer_interactions;
+
+  if p_tu is not null then
+    select coalesce(array_agg(d.customer_id), '{}') into v_ma from (
+      select l.customer_id from customer_logs l where l.created_at >= p_tu
+      union
+      select i.customer_id from customer_interactions i where i.created_at >= p_tu
+    ) d;
+
+    select jsonb_agg(jsonb_build_array(
+        k.ma, nk.hanh_dong, nk.user_id, to_json(nk.created_at) #>> '{}',
+        td.loai, td.sale_id, td.noi_dung, td.tg, coalesce(dem.so, 0)))
+      into v_ds
+    from unnest(v_ma) as k(ma)
+    left join lateral (
+      select l.hanh_dong, l.user_id, l.created_at from customer_logs l
+      where l.customer_id = k.ma order by l.created_at desc, l.id limit 1
+    ) nk on true
+    left join lateral (
+      select coalesce(nullif(i.loai, ''), 'khac') as loai, i.sale_id, i.noi_dung,
+        coalesce(to_json(i.ngay_thuc_hien) #>> '{}', to_json(i.created_at) #>> '{}', '') as tg
+      from customer_interactions i where i.customer_id = k.ma
+      order by coalesce(to_json(i.ngay_thuc_hien) #>> '{}', to_json(i.created_at) #>> '{}', '') collate "C" desc,
+        i.ngay_thuc_hien desc, i.id
+      limit 1
+    ) td on true
+    left join lateral (
+      select count(*)::int as so from customer_interactions i where i.customer_id = k.ma
+    ) dem on true;
+  else
+    with nk as (
+      select distinct on (l.customer_id) l.customer_id, l.hanh_dong, l.user_id, l.created_at
+      from customer_logs l
+      order by l.customer_id, l.created_at desc, l.id
+    ),
+    cs as (
+      select i.customer_id, i.id, i.loai, i.sale_id, i.noi_dung, i.ngay_thuc_hien,
+        coalesce(to_json(i.ngay_thuc_hien) #>> '{}', to_json(i.created_at) #>> '{}', '') as tg
+      from customer_interactions i
+    ),
+    td as (
+      select distinct on (cs.customer_id)
+        cs.customer_id, coalesce(nullif(cs.loai, ''), 'khac') as loai, cs.sale_id, cs.noi_dung, cs.tg,
+        count(*) over (partition by cs.customer_id)::int as so
+      from cs
+      order by cs.customer_id, cs.tg collate "C" desc, cs.ngay_thuc_hien desc, cs.id
+    )
+    select jsonb_agg(jsonb_build_array(
+        coalesce(nk.customer_id, td.customer_id), nk.hanh_dong, nk.user_id, to_json(nk.created_at) #>> '{}',
+        td.loai, td.sale_id, td.noi_dung, td.tg, coalesce(td.so, 0)))
+      into v_ds
+    from nk full join td on td.customer_id = nk.customer_id;
+  end if;
+
+  return jsonb_build_object('luc', to_json(now()) #>> '{}', 'tong_cs', v_tong, 'ds', coalesce(v_ds, '[]'::jsonb));
+end $function$;
 
 CREATE OR REPLACE FUNCTION public.tu_tao_hop_dong()
  RETURNS trigger
@@ -1719,20 +1821,16 @@ CREATE TRIGGER trg_chan_tu_nang_quyen BEFORE UPDATE ON public.profiles FOR EACH 
 CREATE TRIGGER trg_ghi_nguoi_sua_san_luong BEFORE INSERT OR UPDATE ON public.san_luong_nv_moi FOR EACH ROW EXECUTE FUNCTION ghi_nguoi_sua_san_luong();
 
 
--- ===== 6. QUY TẮC PHÂN QUYỀN RLS (114 trên bảng public + 5 trên kho file storage.objects) =====
+-- ===== 6. QUY TẮC PHÂN QUYỀN RLS (108 trên bảng public + 5 trên kho file storage.objects) =====
 create policy ads_bao_cao_select on public.ads_bao_cao as permissive for select to public
-  using ((EXISTS ( SELECT 1
-   FROM customers c
-  WHERE (c.id = ads_bao_cao.customer_id))));
+  using ((( SELECT is_admin() AS is_admin) OR (customer_id IN ( SELECT ds_khach_xem_duoc() AS ds_khach_xem_duoc))));
 create policy ads_bao_cao_write on public.ads_bao_cao as permissive for all to public
-  using ((is_admin() OR (EXISTS ( SELECT 1
-   FROM (contracts h
-     JOIN orders o ON ((o.id = h.order_id)))
-  WHERE ((h.id = ads_bao_cao.contract_id) AND (o.sale_id = auth.uid()))))))
-  with check ((is_admin() OR (EXISTS ( SELECT 1
-   FROM (contracts h
-     JOIN orders o ON ((o.id = h.order_id)))
-  WHERE ((h.id = ads_bao_cao.contract_id) AND (o.sale_id = auth.uid()))))));
+  using ((( SELECT is_admin() AS is_admin) OR (contract_id IN ( SELECT h.id
+   FROM contracts h
+  WHERE (h.order_id IN ( SELECT ds_don_cua_toi() AS ds_don_cua_toi))))))
+  with check ((( SELECT is_admin() AS is_admin) OR (contract_id IN ( SELECT h.id
+   FROM contracts h
+  WHERE (h.order_id IN ( SELECT ds_don_cua_toi() AS ds_don_cua_toi))))));
 create policy bao_gia_delete on public.bao_gia as permissive for delete to authenticated
   using (((created_by = auth.uid()) OR is_admin()));
 create policy bao_gia_insert on public.bao_gia as permissive for insert to authenticated
@@ -1740,9 +1838,7 @@ create policy bao_gia_insert on public.bao_gia as permissive for insert to authe
    FROM customers c
   WHERE (c.id = bao_gia.customer_id)))));
 create policy bao_gia_select on public.bao_gia as permissive for select to authenticated
-  using ((EXISTS ( SELECT 1
-   FROM customers c
-  WHERE (c.id = bao_gia.customer_id))));
+  using ((( SELECT is_admin() AS is_admin) OR (customer_id IN ( SELECT ds_khach_xem_duoc() AS ds_khach_xem_duoc))));
 create policy bao_gia_update on public.bao_gia as permissive for update to authenticated
   using (((created_by = auth.uid()) OR is_admin()))
   with check (((created_by = auth.uid()) OR is_admin()));
@@ -1766,22 +1862,14 @@ create policy tasks_select on public.checklist_tasks as permissive for select to
 create policy tasks_update on public.checklist_tasks as permissive for update to public
   using ((((loai = 'co_dinh'::text) AND is_admin()) OR (user_id = auth.uid())));
 create policy contracts_select on public.contracts as permissive for select to public
-  using ((EXISTS ( SELECT 1
-   FROM customers c
-  WHERE (c.id = contracts.customer_id))));
+  using ((( SELECT is_admin() AS is_admin) OR (customer_id IN ( SELECT ds_khach_xem_duoc() AS ds_khach_xem_duoc))));
 create policy contracts_write on public.contracts as permissive for all to public
-  using ((is_admin() OR (EXISTS ( SELECT 1
-   FROM orders o
-  WHERE ((o.id = contracts.order_id) AND (o.sale_id = auth.uid()))))))
-  with check ((is_admin() OR (EXISTS ( SELECT 1
-   FROM orders o
-  WHERE ((o.id = contracts.order_id) AND (o.sale_id = auth.uid()))))));
+  using ((( SELECT is_admin() AS is_admin) OR (order_id IN ( SELECT ds_don_cua_toi() AS ds_don_cua_toi))))
+  with check ((( SELECT is_admin() AS is_admin) OR (order_id IN ( SELECT ds_don_cua_toi() AS ds_don_cua_toi))));
 create policy cuoc_goi_delete on public.cuoc_goi as permissive for delete to public
   using (is_admin());
 create policy cuoc_goi_select on public.cuoc_goi as permissive for select to public
-  using ((EXISTS ( SELECT 1
-   FROM customers c
-  WHERE (c.id = cuoc_goi.customer_id))));
+  using ((customer_id IN ( SELECT ds_khach_xem_duoc() AS ds_khach_xem_duoc)));
 create policy cuoc_goi_update on public.cuoc_goi as permissive for update to public
   using ((is_admin() OR (sale_id = auth.uid())))
   with check ((is_admin() OR (sale_id = auth.uid())));
@@ -1795,24 +1883,14 @@ create policy interactions_leader_insert on public.customer_interactions as perm
   with check ((la_leader() AND (EXISTS ( SELECT 1
    FROM customers c
   WHERE ((c.id = customer_interactions.customer_id) AND xem_duoc_nhan_su(c.sale_id))))));
-create policy interactions_leader_select on public.customer_interactions as permissive for select to public
-  using ((( SELECT la_leader() AS la_leader) AND (customer_id IN ( SELECT c.id
-   FROM customers c
-  WHERE ((c.sale_id IN ( SELECT unnest(ds_nhan_su_xem_duoc()) AS unnest)) OR ((c.sale_id IS NULL) AND COALESCE(( SELECT xem_duoc_nhan_su(NULL::uuid) AS xem_duoc_nhan_su), false)))))));
 create policy interactions_leader_update on public.customer_interactions as permissive for update to public
   using ((la_leader() AND xem_duoc_nhan_su(sale_id)));
 create policy interactions_mkt_insert on public.customer_interactions as permissive for insert to public
   with check ((( SELECT la_marketing() AS la_marketing) AND (customer_id IN ( SELECT c.id
    FROM customers c
   WHERE (c.phan_loai = 'marketing'::text)))));
-create policy interactions_mkt_select on public.customer_interactions as permissive for select to public
-  using ((( SELECT la_marketing() AS la_marketing) AND (customer_id IN ( SELECT c.id
-   FROM customers c
-  WHERE (c.phan_loai = 'marketing'::text)))));
 create policy interactions_select on public.customer_interactions as permissive for select to public
-  using ((( SELECT is_admin() AS is_admin) OR (customer_id IN ( SELECT c.id
-   FROM customers c
-  WHERE (c.sale_id = ( SELECT auth.uid() AS uid))))));
+  using ((( SELECT is_admin() AS is_admin) OR (customer_id IN ( SELECT ds_khach_phu_trach() AS ds_khach_phu_trach))));
 create policy interactions_update on public.customer_interactions as permissive for update to public
   using ((is_admin() OR (sale_id = auth.uid())));
 create policy issues_delete on public.customer_issues as permissive for delete to public
@@ -1822,16 +1900,13 @@ create policy issues_insert on public.customer_issues as permissive for insert t
    FROM customers c
   WHERE (c.id = customer_issues.customer_id))));
 create policy issues_select on public.customer_issues as permissive for select to public
-  using ((EXISTS ( SELECT 1
-   FROM customers c
-  WHERE (c.id = customer_issues.customer_id))));
+  using ((( SELECT is_admin() AS is_admin) OR (customer_id IN ( SELECT ds_khach_xem_duoc() AS ds_khach_xem_duoc))));
 create policy issues_update on public.customer_issues as permissive for update to public
   using ((EXISTS ( SELECT 1
    FROM customers c
   WHERE (c.id = customer_issues.customer_id))));
 create policy logs_select on public.customer_logs as permissive for select to public
-  using ((customer_id IN ( SELECT c.id
-   FROM customers c)));
+  using ((( SELECT is_admin() AS is_admin) OR (customer_id IN ( SELECT ds_khach_xem_duoc() AS ds_khach_xem_duoc))));
 create policy statuses_select on public.customer_statuses as permissive for select to public
   using (true);
 create policy statuses_write on public.customer_statuses as permissive for all to public
@@ -1986,37 +2061,16 @@ create policy notifications_delete on public.notifications as permissive for del
 create policy notifications_insert on public.notifications as permissive for insert to public
   with check ((is_admin() OR (la_leader() AND (created_by = auth.uid()) AND ((phong_ban IS NULL) OR (phong_ban = ARRAY[phong_ban_cua_toi()])) AND ((target_user_id IS NULL) OR xem_duoc_nhan_su(target_user_id)))));
 create policy notifications_select on public.notifications as permissive for select to public
-  using (((target_user_id = auth.uid()) OR (created_by = auth.uid()) OR ((target_user_id IS NULL) AND thay_pham_vi(phong_ban))));
-create policy order_items_leader_select on public.order_items as permissive for select to public
-  using ((la_leader() AND (EXISTS ( SELECT 1
-   FROM orders o
-  WHERE ((o.id = order_items.order_id) AND xem_duoc_nhan_su(o.sale_id))))));
-create policy order_items_mkt_select on public.order_items as permissive for select to public
-  using ((( SELECT la_marketing() AS la_marketing) AND (EXISTS ( SELECT 1
-   FROM (orders o
-     JOIN customers c ON ((c.id = o.customer_id)))
-  WHERE ((o.id = order_items.order_id) AND (c.phan_loai = 'marketing'::text))))));
+  using (((target_user_id = ( SELECT auth.uid() AS uid)) OR (created_by = ( SELECT auth.uid() AS uid)) OR ((target_user_id IS NULL) AND ((phong_ban IS NULL) OR (cardinality(phong_ban) = 0) OR ( SELECT is_admin() AS is_admin) OR (( SELECT phong_ban_cua_toi() AS phong_ban_cua_toi) = ANY (phong_ban))))));
 create policy order_items_select on public.order_items as permissive for select to public
-  using ((is_admin() OR (EXISTS ( SELECT 1
-   FROM orders o
-  WHERE ((o.id = order_items.order_id) AND (o.sale_id = auth.uid()))))));
+  using ((( SELECT is_admin() AS is_admin) OR (order_id IN ( SELECT ds_don_xem_duoc() AS ds_don_xem_duoc))));
 create policy order_items_write on public.order_items as permissive for all to public
-  using ((is_admin() OR (EXISTS ( SELECT 1
-   FROM orders o
-  WHERE ((o.id = order_items.order_id) AND (o.sale_id = auth.uid()))))))
-  with check ((is_admin() OR (EXISTS ( SELECT 1
-   FROM orders o
-  WHERE ((o.id = order_items.order_id) AND (o.sale_id = auth.uid()))))));
-create policy orders_leader_select on public.orders as permissive for select to public
-  using ((la_leader() AND xem_duoc_nhan_su(sale_id)));
-create policy orders_mkt_select on public.orders as permissive for select to public
-  using ((( SELECT la_marketing() AS la_marketing) AND (customer_id IN ( SELECT c.id
-   FROM customers c
-  WHERE (c.phan_loai = 'marketing'::text)))));
+  using ((( SELECT is_admin() AS is_admin) OR (order_id IN ( SELECT ds_don_cua_toi() AS ds_don_cua_toi))))
+  with check ((( SELECT is_admin() AS is_admin) OR (order_id IN ( SELECT ds_don_cua_toi() AS ds_don_cua_toi))));
 create policy orders_select on public.orders as permissive for select to public
-  using ((is_admin() OR (sale_id = auth.uid())));
+  using ((( SELECT is_admin() AS is_admin) OR (sale_id = ( SELECT auth.uid() AS uid)) OR (( SELECT la_leader() AS la_leader) AND (sale_id IN ( SELECT unnest(ds_nhan_su_xem_duoc()) AS unnest))) OR (( SELECT la_marketing() AS la_marketing) AND (customer_id IN ( SELECT ds_khach_xem_duoc() AS ds_khach_xem_duoc)))));
 create policy orders_write on public.orders as permissive for all to public
-  using ((is_admin() OR (sale_id = auth.uid())));
+  using ((( SELECT is_admin() AS is_admin) OR (sale_id = ( SELECT auth.uid() AS uid))));
 create policy phong_ban_admin on public.phong_ban as permissive for all to public
   using (is_admin())
   with check (is_admin());

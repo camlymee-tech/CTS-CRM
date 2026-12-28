@@ -35,13 +35,17 @@ không tự ý refactor lớn. Mọi chữ hiện cho người dùng viết bằ
 - Không có Supabase CLI. Migration là file `supabase/migration_NN_ten.sql`, chạy trong SQL Editor. Từ 14/12 có **Supabase MCP**
   (`.mcp.json`, chỉ nối dự án CTS CRM `blfwakdshhevprrbmwuk`): Claude chạy được SQL — đọc thì tự làm, **ghi / đổi DB thật thì hỏi
   người dùng trước**; vẫn phải lưu file migration vào repo.
-- Đổi database = tạo file migration **số tiếp theo** (hiện mới nhất là 63; `git pull` trước khi đặt số — người khác cũng thêm migration), viết sao cho **chạy lại nhiều lần vẫn an toàn**
+- Đổi database = tạo file migration **số tiếp theo** (hiện mới nhất là 64; `git pull` trước khi đặt số — người khác cũng thêm migration), viết sao cho **chạy lại nhiều lần vẫn an toàn**
   (`create … if not exists`, `drop policy if exists` rồi `create policy`, `create or replace function`).
   Đưa file cho người dùng chạy và nói rõ cần chạy — code mới không tự có bảng/cột mới.
 - `supabase/schema.sql` và các migration trong repo **không đủ** để dựng lại database: thiếu 19, 20, 26, 27, 36 (bảng
   `muc_tieu_ngay`, `muc_tieu_so` — số 36 trong repo là file khác), 37–40, 46. **Cấu trúc thật** (bảng, hàm, trigger, RLS, cron)
   nằm ở `supabase/schema_thuc_te.sql` — ảnh chụp 14/12 qua MCP, chỉ để tra cứu, không chạy. Chạy migration mới xong thì chụp lại file này
   (đọc catalog qua MCP, so md5 từng phần); không chép mật khẩu / khoá bí mật vào.
+- Quyền xem bảng con của khách (nhật ký, chăm sóc, đơn, hợp đồng, báo giá, ADS…) hỏi hàm trả danh sách mã, tính 1 lần mỗi lệnh (migration 64):
+  `(select is_admin()) or customer_id in (select ds_khach_xem_duoc())`; lượt chăm sóc dùng `ds_khach_phu_trach()`, đơn dùng `ds_don_xem_duoc()` / `ds_don_cua_toi()`.
+  Đừng viết `exists (select … from customers …)` trong policy: quyền lồng nhau làm database mất ~200 ms mỗi lệnh dù bảng trống.
+  Sửa policy SELECT của `customers` thì sửa cả `ds_khach_xem_duoc` cho khớp.
 - Hàm SQL mới tạo chỉ `authenticated` / `service_role` gọi được (đã thu hồi quyền của PUBLIC/anon).
 
 ## Edge Functions (`supabase/functions/`)
