@@ -42,8 +42,12 @@ async function taiHetTomTat(uid) {
     if (uid) ghiNho('tom-tat', uid, { ...kq, luc: data.luc, taiLuc: Date.now() })
     return { ...kq, error: null }
   }
+  // Chỉ thử cách cũ khi database CHƯA CÓ hàm. Lỗi khác (quá giờ, mất mạng…) thì báo lỗi luôn: cách cũ còn nặng hơn,
+  // gọi tiếp lúc database đang quá tải sẽ làm kẹt cả hệ thống (sự cố 28/12).
+  if (error && !chuaCoHam(error)) return loiTai(uid, error)
   // Chưa chạy migration 56 → hàm cũ (migration 49)
   const cu = await supabase.rpc('tom_tat_khach')
+  if (cu.error && !chuaCoHam(cu.error)) return loiTai(uid, cu.error)
   // Chỉ dùng khi đúng dạng mới (danh sách các mảng). Dạng khác (vd. bản thử cũ, bị cắt ở 1.000 dòng) → cách cũ cho chắc.
   if (!cu.error && Array.isArray(cu.data) && cu.data.every(Array.isArray)) {
     const kq = { nhatKy: {}, traoDoi: {}, luotCS: {} }
@@ -51,6 +55,12 @@ async function taiHetTomTat(uid) {
     return { ...kq, error: null }
   }
   return taiCachCu()
+}
+
+// Tải lỗi: giữ số đang nhớ (nếu có) kèm lỗi để trang báo "chưa tải đủ"
+function loiTai(uid, error) {
+  const nho = uid ? docNho('tom-tat', uid) : null
+  return { nhatKy: nho?.nhatKy || {}, traoDoi: nho?.traoDoi || {}, luotCS: nho?.luotCS || {}, error }
 }
 
 const dungDang = (d) => d && typeof d.luc === 'string' && Array.isArray(d.ds) && d.ds.every(Array.isArray)

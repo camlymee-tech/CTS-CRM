@@ -15,6 +15,9 @@ import { xoaHetNho } from './lib/nhoTrang'
 // Số việc cần nhắc khi chưa đếm (uid = người được đếm; trống = chưa của ai)
 const VIEC_CAN_RONG = { tong: 0, followUp: 0, canGoiLai: 0, baoCaoAds: 0, uid: null }
 
+// Quay lại tab CRM thì kiểm tra lại hồ sơ người đăng nhập nhiều nhất 5 phút / lần
+const KIEM_TRA_HO_SO_MS = 5 * 60 * 1000
+
 const NAP_TRANG = {
   checklist: () => import('./components/ChecklistPage'),
   customers: () => import('./components/CustomerList'),
@@ -84,17 +87,27 @@ export default function App() {
     return () => sub.subscription.unsubscribe()
   }, [])
 
-  // Tải hồ sơ người đăng nhập (tải lại mỗi khi phiên đăng nhập đổi, kể cả lúc tự gia hạn)
+  // Tải hồ sơ người đăng nhập. Supabase báo "phiên đổi" MỖI LẦN người dùng quay lại tab CRM (không chỉ lúc đăng nhập),
+  // nên đã tải xong cho đúng người này chưa quá 5 phút thì thôi (28/12: 829 lượt tải / 57 lần mở app trong 95 phút).
+  const lanHoSo = useRef(null)   // { uid, luc }: lần tải XONG gần nhất; đăng xuất thì xoá
+  const [lanKiemTra, setLanKiemTra] = useState(0)   // tăng mỗi lần tải xong hồ sơ → đếm lại thông báo / việc cần nhắc
   useEffect(() => {
     const uid = session?.user?.id
-    if (!uid) return
+    if (!uid) { lanHoSo.current = null; return }
+    if (lanHoSo.current?.uid === uid && Date.now() - lanHoSo.current.luc < KIEM_TRA_HO_SO_MS) return
     let boQua = false
     supabase.from('profiles').select('*').eq('id', uid).single()
       .then(async ({ data: hoSo, error }) => {
         // Leader: gắn thêm danh sách phòng quản lý (bảng leader_phong_ban)
         const data = hoSo?.role === 'leader' ? (await ganPhongQuanLy([hoSo]))[0] : hoSo
         if (boQua) return
-        if (data) { setProfileDaTai(data); setLoiHoSo(null) }
+        if (data) {
+          lanHoSo.current = { uid, luc: Date.now() }
+          // Hồ sơ không đổi gì → giữ nguyên object cũ, các trang khỏi tính / tải lại
+          setProfileDaTai((cu) => (JSON.stringify(cu) === JSON.stringify(data) ? cu : data))
+          setLoiHoSo(null)
+          setLanKiemTra((n) => n + 1)
+        }
         else setLoiHoSo({ uid, error })   // lỗi: giữ hồ sơ đang có (nếu có), không làm trắng trang
       })
     return () => { boQua = true }
@@ -122,7 +135,7 @@ export default function App() {
   }, [profile])
 
   // oxlint-disable-next-line react/set-state-in-effect -- chỉ gán số sau khi tải xong, không vẽ lại liên tục
-  useEffect(() => { loadUnread() }, [loadUnread, page])
+  useEffect(() => { loadUnread() }, [loadUnread, page, lanKiemTra])
 
   // Huy hiệu số việc cần nhắc ở mục Checklist (follow-up, khách cần gọi lại, báo cáo ADS).
   // Đếm lại phải tải toàn bộ khách → không làm mỗi lần chuyển trang:
@@ -153,7 +166,7 @@ export default function App() {
     if (cho === null) return
     const t = setTimeout(loadViecCan, cho)
     return () => clearTimeout(t)
-  }, [loadViecCan, page, profile?.id])
+  }, [loadViecCan, page, profile?.id, lanKiemTra])
 
   if (session === undefined) {
     return <div className="flex min-h-screen items-center justify-center bg-navy-950 text-white">Đang tải...</div>
