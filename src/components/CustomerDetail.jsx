@@ -6,7 +6,7 @@ import { supabase } from '../supabaseClient'
 import { layNhanSu } from '../lib/nhanSu'
 import { loiDeHieu } from '../lib/loi'
 import { laAdmin, laLeader, laMarketing, nhanSuXemDuoc } from '../lib/quyen'
-import { Button, Select, Badge } from './ui'
+import { Button, Select, Badge, CanhBaoTaiThieu } from './ui'
 import { useTrangThai } from '../lib/StatusContext'
 import OrderForm from './OrderForm'
 import DanhSachBaoGia from './DanhSachBaoGia'
@@ -28,9 +28,9 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
   const [tab, setTab] = useState('thong_tin')
   const [baoGiaMo, setBaoGiaMo] = useState(null)   // null = đóng · {} = báo giá mới · {…} = mở báo giá đã lưu
   const [lamMoiBG, setLamMoiBG] = useState(0)
-  const [demBG, setDemBG] = useState(0)
+  const [demBG, setDemBG] = useState(0)   // null = không đếm được (lỗi tải)
   useEffect(() => {
-    supabase.from('bao_gia').select('id', { count: 'exact', head: true }).eq('customer_id', khachBanDau.id).then(({ count }) => setDemBG(count || 0))
+    supabase.from('bao_gia').select('id', { count: 'exact', head: true }).eq('customer_id', khachBanDau.id).then(({ count, error }) => setDemBG(error ? null : count || 0))
   }, [khachBanDau.id, lamMoiBG])
   const [interactions, setInteractions] = useState([])
   const [logs, setLogs] = useState([])
@@ -48,6 +48,7 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
   const [donHang, setDonHang] = useState([])
   const [profiles, setProfiles] = useState([])
   const [loading, setLoading] = useState(true)
+  const [loiTai, setLoiTai] = useState({})   // lỗi tải từng phần { cs, nk, ns, don } — để không hiện nhầm thành "0 lượt"
   const [msg, setMsg] = useState('')
   const [donMoi, setDonMoi] = useState(false)
 
@@ -73,7 +74,7 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
 
   async function load() {
     setLoading(true)
-    const [{ data: it }, { data: lg }, { data: pf }, { data: od }] = await Promise.all([
+    const [cs, nk, ns, don] = await Promise.all([
       supabase.from('customer_interactions').select('*').eq('customer_id', customer.id)
         .order('ngay_thuc_hien', { ascending: false }),
       supabase.from('customer_logs').select('*').eq('customer_id', customer.id)
@@ -81,8 +82,12 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
       layNhanSu(),
       supabase.from('orders').select('*').eq('customer_id', customer.id).order('ngay_chot', { ascending: false }),
     ])
-    setInteractions(it || []); setLogs(lg || []); setProfiles(pf || [])
-    setDonHang(od || [])
+    // Phần nào tải lỗi thì giữ dữ liệu đang hiện và báo lỗi, không thay bằng danh sách trống
+    if (!cs.error) setInteractions(cs.data || [])
+    if (!nk.error) setLogs(nk.data || [])
+    if (!ns.error) setProfiles(ns.data || [])
+    if (!don.error) setDonHang(don.data || [])
+    setLoiTai({ cs: cs.error, nk: nk.error, ns: ns.error, don: don.error })
     setLoading(false)
   }
 
@@ -244,11 +249,14 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
     onChanged?.()
   }
 
+  // Tải lỗi và chưa có gì để hiện → không biết là bao nhiêu, đừng ghi 0
+  const chuaBietCS = !!loiTai.cs && interactions.length === 0
+  const chuaBietNK = !!loiTai.nk && logs.length === 0
   const TABS = [
     { key: 'thong_tin', label: 'Thông tin' },
-    { key: 'cham_soc', label: `Chăm sóc (${interactions.length})` },
+    { key: 'cham_soc', label: `Chăm sóc (${chuaBietCS ? '?' : interactions.length})` },
     { key: 'cuoc_goi', label: dangTaiGoi ? 'Cuộc gọi (…)' : cuocGoi && !loiGoi ? `Cuộc gọi (${cuocGoi.length})` : 'Cuộc gọi' },
-    { key: 'bao_gia', label: `Báo giá (${demBG})` },
+    { key: 'bao_gia', label: `Báo giá (${demBG ?? '?'})` },
     { key: 'nhat_ky', label: 'Nhật ký' },
   ]
 
@@ -349,8 +357,8 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
 
           <div className="mt-3 grid grid-cols-3 gap-2 text-center">
             <StatTile label="Liên hệ gần nhất" value={customer.ngay_lien_he_gan_nhat || '—'} />
-            <StatTile label="Lượt chăm sóc" value={interactions.length} />
-            <StatTile label="Giá trị đơn" value={formatVnd(tongGiaTriDon)} small />
+            <StatTile label="Lượt chăm sóc" value={chuaBietCS ? '?' : interactions.length} />
+            <StatTile label="Giá trị đơn" value={loiTai.don && donHang.length === 0 ? '?' : formatVnd(tongGiaTriDon)} small />
           </div>
 
           <div className="mt-3 space-y-2 text-sm">
@@ -386,6 +394,7 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
         <div className="flex-1 overflow-y-auto px-6 py-4">
           {loading ? <p className="text-sm text-ink-400">Đang tải...</p> : (
             <>
+              <CanhBaoTaiThieu loi={loiTai.cs || loiTai.nk || loiTai.ns || loiTai.don} onTaiLai={() => { load(); setLamMoiBG((n) => n + 1) }} className="mb-4" />
               {tab === 'thong_tin' && (
                 <TabThongTin customer={customer} suaDuoc={suaDuoc} formTT={formTT} setFormTT={setFormTT}
                   onLuu={luuThongTin} dangLuuTT={dangLuuTT} luuXongTT={luuXongTT} loiTT={loiTT}
@@ -406,7 +415,7 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
                 </div>
               )}
 
-              {tab === 'cham_soc' && (
+              {tab === 'cham_soc' && !chuaBietCS && (
                 <DanhSachChamSoc interactions={interactions} tenNguoi={tenNguoi} onXoa={xoaTuongTac}
                   xoaDuoc={(it) => it.sale_id === currentProfile?.id || isAdmin || cuaTeam} />
               )}
@@ -416,7 +425,7 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
                   onTaiLai={taiCuocGoi} customerId={customer.id} tenNguoi={tenNguoi} />
               )}
 
-              {tab === 'nhat_ky' && <TabNhatKy logs={logs} tenNguoi={tenNguoi} />}
+              {tab === 'nhat_ky' && !chuaBietNK && <TabNhatKy logs={logs} tenNguoi={tenNguoi} />}
             </>
           )}
         </div>

@@ -25,7 +25,7 @@ export default function DanhSachBaoGia({ customerId, currentProfile, lamMoi = 0,
     if (customerId) q = q.eq('customer_id', customerId)
     const { data, error } = await q
     if (error) alert('Không tải được báo giá: ' + loiDeHieu(error))
-    setDs(data || []); setDang(false); onDem?.((data || []).length)
+    setDs(data || []); setDang(false); onDem?.(error ? null : (data || []).length)
   }
   // oxlint-disable-next-line react-hooks/exhaustive-deps, react/set-state-in-effect -- tải lại khi đổi khách hoặc vừa lưu báo giá
   useEffect(() => { tai() }, [customerId, lamMoi])
