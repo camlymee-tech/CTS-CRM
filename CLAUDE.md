@@ -78,7 +78,7 @@ Deploy bằng cách dán code vào Supabase Dashboard → Edge Functions.
   chăm sóc gần nhất + số lượt lấy qua `lib/tomTatKhach.js` (hàm DB `tom_tat_khach_tu`, migration 56: lần sau chỉ trả khách có hoạt động mới,
   tổng lượt chăm sóc lệch hoặc quá 30 phút thì tải lại hết; chưa có hàm thì dùng `tom_tat_khach` / cách cũ).
 - Mở CRM lần đầu: App tải mã + dữ liệu trang đang mở (Checklist / Khách hàng) cùng lúc với hồ sơ người đăng nhập (`lib/taiSan.js`: `datSan` / `laySan`, mỗi kết quả dùng 1 lần).
-  Phông chữ nằm trong `src/assets/phong` (không gọi Google Fonts); `vercel.json` cho trình duyệt nhớ file trong `/assets` (tên file đổi mỗi lần nội dung đổi).
+  Phông chữ nằm trong `src/assets/phong` (không gọi Google Fonts).
 - Từ 30/12/2026 dùng gói Supabase Pro + máy Micro (Egress 250 GB/tháng, sao lưu hằng ngày), vẫn giữ nếp tiết kiệm bên dưới.
 - **Egress gói Supabase miễn phí chỉ 5 GB/tháng** (12/2026 đã dùng ~2 GB sau ~1 tuần). Đừng thêm chỗ tải hết một bảng lớn mỗi lần mở trang /
   mỗi lần đếm: tải đúng phần cần (lọc ở database, hàm DB trả kết quả gọn) hoặc chỉ tải phần đổi.
