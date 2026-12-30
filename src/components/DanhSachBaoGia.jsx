@@ -4,6 +4,7 @@ import { supabase } from '../supabaseClient'
 import { laAdmin } from '../lib/quyen'
 import { TEN_DV } from '../lib/baoGia'
 import { loiDeHieu } from '../lib/loi'
+import { KhungBang } from './choTai'
 
 const vnd = (n) => Math.round(Number(n) || 0).toLocaleString('vi-VN')
 const TH = 'border border-slate-300 bg-navy-900 px-3 py-2 text-center text-xs font-semibold text-white'
@@ -53,7 +54,7 @@ export default function DanhSachBaoGia({ customerId, currentProfile, lamMoi = 0,
         <input value={tim} onChange={(e) => setTim(e.target.value)} placeholder="Tìm theo tên khách hoặc mã báo giá..."
           className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-coral-500" />
       )}
-      {dang ? <p className="text-sm text-ink-400">Đang tải...</p> : loc.length === 0 ? (
+      {dang && !ds.length ? <KhungBang soCot={customerId ? 6 : 7} soDong={3} onThuLai={tai} /> : loc.length === 0 ? (
         <p className="rounded-lg bg-slate-50 px-3 py-6 text-center text-sm text-ink-400">Chưa có báo giá nào</p>
       ) : (
         <div className="overflow-x-auto">

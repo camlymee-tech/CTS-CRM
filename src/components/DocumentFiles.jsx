@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { Button } from './ui'
+import { KhungDong } from './choTai'
 import { loiDeHieu } from '../lib/loi'
 import { BUCKET, taiFileLen } from '../lib/taiFile'
 
@@ -45,12 +46,13 @@ export default function DocumentFiles({ documentId, isAdmin, onChanged, bang = '
   const [xemFile, setXemFile] = useState(null)
   const [pdfNhung, setPdfNhung] = useState([])   // PDF hiện thẳng trong trang (nếu bật nhungPdf)
   const inputRef = useRef(null)
+  const daTaiCho = useRef(null)   // tài liệu đã tải xong danh sách file
 
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- tải lại khi đổi tài liệu
   useEffect(() => { load() }, [documentId])
 
   async function load() {
-    setLoading(true)
+    if (daTaiCho.current !== documentId) setLoading(true)   // tải lại sau khi thêm / xoá file: giữ danh sách đang hiện
     const { data } = await supabase.from(bang).select('*')
       .eq(cotKhoa, documentId).order('created_at')
     setFiles(data || [])
@@ -60,6 +62,7 @@ export default function DocumentFiles({ documentId, isAdmin, onChanged, bang = '
       for (const f of ds) { try { kq.push({ ...f, url: await layLink(f.duong_dan) }) } catch { /* bỏ qua */ } }
       setPdfNhung(kq)
     }
+    daTaiCho.current = documentId
     setLoading(false)
   }
 
@@ -123,7 +126,7 @@ export default function DocumentFiles({ documentId, isAdmin, onChanged, bang = '
       {msg && <p className="mb-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-600">{msg}</p>}
 
       {loading ? (
-        <p className="text-sm text-ink-400">Đang tải...</p>
+        <KhungDong soDong={2} onThuLai={load} />
       ) : files.length === 0 ? (
         <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-sm text-ink-400">
           Chưa có file nào{isAdmin ? '. Tải lên PDF, slide, Word, Excel hoặc ảnh.' : '.'}

@@ -7,6 +7,7 @@ import { supabase } from '../supabaseClient'
 import { layNhanSu } from '../lib/nhanSu'
 import { loiDeHieu } from '../lib/loi'
 import { Button, Phantrang, CanhBaoTaiThieu } from './ui'
+import { DongBangCho, BaoCham, VachTaiNgam } from './choTai'
 import CustomerForm from './CustomerForm'
 import CustomerDetail from './CustomerDetail'
 import StatusesModal from './StatusesModal'
@@ -26,6 +27,7 @@ import { ngayLocal } from '../lib/ngay'
 import { taiTomTatKhach } from '../lib/tomTatKhach'
 import { docNho, ghiNho } from '../lib/nhoTrang'
 import { taiKhach, xepMoiTaoTruoc } from '../lib/khoKhach'
+import { laySan } from '../lib/taiSan'
 import { NGUON_KHACH_OPTIONS, labelOf } from '../lib/constants'
 
 // Các cột có thể bật/tắt (Khách hàng và Thao tác luôn hiển thị). sapXep = bấm tiêu đề để sắp xếp.
@@ -93,6 +95,7 @@ export default function CustomerList({ currentProfile }) {
   const [profiles, setProfiles] = useState(() => nhoBanDau?.profiles ?? [])
   const [loading, setLoading] = useState(!nhoBanDau)
   const [loiTai, setLoiTai] = useState(null)   // tải lỗi giữa chừng → danh sách / các cột có thể thiếu
+  const [taiNgam, setTaiNgam] = useState(0)   // số lượt đang tải (kể cả tải ngầm) → vạch chạy trên đầu màn hình
   const [boLoc, setBoLoc] = useState(BO_LOC_TRONG)
   const [trang, setTrang] = useState(1)
   const [moiTrang, setMoiTrang] = useState(20)   // số dòng mỗi trang: 20 / 50 / 100
@@ -165,12 +168,13 @@ export default function CustomerList({ currentProfile }) {
       setDangTaiCot(true)
     }
     setLoiTai(null)
+    setTaiNgam((n) => n + 1)
     // Tóm tắt nhật ký / chăm sóc và đơn hàng tải song song với danh sách khách
     const dangTaiThem = Promise.all([
-      taiTomTatKhach(currentProfile.id),   // lần sau chỉ tải khách có nhật ký / chăm sóc mới
+      laySan('tom-tat', currentProfile.id, () => taiTomTatKhach(currentProfile.id)),   // lần sau chỉ tải khách có nhật ký / chăm sóc mới
       layHet(() => supabase.from('orders').select('customer_id, gia_tri, trang_thai').order('id')),
     ])
-    const kqKhach = await taiKhach(currentProfile.id)   // kho khách dùng chung: lần sau chỉ tải khách thay đổi
+    const kqKhach = await laySan('khach', currentProfile.id, () => taiKhach(currentProfile.id))   // kho khách dùng chung: lần sau chỉ tải khách thay đổi
     const data = kqKhach.data && xepMoiTaoTruoc(kqKhach.data)
     setLoiTai(kqKhach.error)
     // Tải ngầm mà lỗi hẳn (vd. mất mạng) thì giữ danh sách đang hiện, chỉ báo lỗi
@@ -192,6 +196,7 @@ export default function CustomerList({ currentProfile }) {
       setDonHang(kqDon.data || [])
       setLoiTai((cu) => cu || loiDauTien(tt, kqDon))   // giữ lỗi tải danh sách khách nếu đã có
     } finally {
+      setTaiNgam((n) => n - 1)
       setDangTaiCot(false)   // lỗi mạng cũng mở lại nút, không khoá mãi
     }
   }
@@ -341,6 +346,7 @@ export default function CustomerList({ currentProfile }) {
 
   return (
     <div className="flex-1 overflow-y-auto">
+      <VachTaiNgam dang={!loading && taiNgam > 0} />
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-8 py-5">
         <div>
           <h1 className="font-display text-xl font-bold text-navy-900">Khách hàng</h1>
@@ -363,7 +369,7 @@ export default function CustomerList({ currentProfile }) {
       <div className="grid gap-3 px-8 pt-6" style={{ gridTemplateColumns: `repeat(${Math.min(TRANG_THAI.length + 1, 8)}, minmax(0, 1fr))` }}>
         <StatCard
           label="Tổng khách hàng"
-          value={nenDem.length}
+          value={loading ? null : nenDem.length}
           active={boLoc.trangThai === ''}
           onClick={() => datLoc('trangThai', '')}
         />
@@ -371,7 +377,7 @@ export default function CustomerList({ currentProfile }) {
           <StatCard
             key={o.ma}
             label={o.ten}
-            value={demTheoTrangThai[o.ma] || 0}
+            value={loading ? null : demTheoTrangThai[o.ma] || 0}
             active={boLoc.trangThai === o.ma}
             onClick={() => datLoc('trangThai', boLoc.trangThai === o.ma ? '' : o.ma)}
           />
@@ -386,7 +392,7 @@ export default function CustomerList({ currentProfile }) {
 
       <div className="mx-8 mt-4 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-ink-600">
-          <b className="text-navy-900">{filtered.length}</b> khách
+          {loading ? 'Đang tải danh sách khách…' : <><b className="text-navy-900">{filtered.length}</b> khách</>}
           {daChon.size > 0 && (
             <>
               {' · '}đã chọn <b className="text-coral-600">{daChon.size}</b>
@@ -436,6 +442,7 @@ export default function CustomerList({ currentProfile }) {
         </div>
       </div>
 
+      {loading && <BaoCham className="mx-8 mt-2" />}
       <div className="mx-8 mb-6 mt-2 overflow-x-auto rounded-2xl bg-white shadow-sm">
         <table className="border-collapse w-full text-sm" style={{ tableLayout: 'auto' }}>
           <thead>
@@ -460,7 +467,7 @@ export default function CustomerList({ currentProfile }) {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={soCot} className="border border-slate-200 px-5 py-8 text-center text-ink-400">Đang tải...</td></tr>
+              <DongBangCho soCot={soCot} soDong={10} cao="my-2 h-5" />
             ) : filtered.length === 0 ? (
               <tr><td colSpan={soCot} className="border border-slate-200 px-5 py-8 text-center text-ink-400">Chưa có khách hàng nào phù hợp.</td></tr>
             ) : phanTrang.map((c, idxTrang) => {

@@ -7,6 +7,7 @@ import { Download, Users, Trophy, PhoneCall, Hourglass, MessageCircle, UserPlus,
 import { supabase } from '../supabaseClient'
 import { layNhanSu } from '../lib/nhanSu'
 import { Select, Input, CanhBaoTaiThieu } from './ui'
+import { KhungBaoCao, VachTaiNgam } from './choTai'
 import { useTrangThai } from '../lib/StatusContext'
 import { homNayLocal } from '../lib/ngay'
 import { SO_NGAY_GOI_LAI } from '../lib/nhacViec'
@@ -47,6 +48,7 @@ export default function BaoCaoPage({ currentProfile }) {
   const [nho] = useState(() => docNho('bao-cao', currentProfile.id))
   const daCoDuLieu = useRef(!!nho)
   const [loading, setLoading] = useState(!nho)
+  const [taiNgam, setTaiNgam] = useState(false)   // đã có số liệu cũ, đang tải bản mới → vạch chạy trên đầu màn hình
   const [loiTai, setLoiTai] = useState(null)   // tải lỗi giữa chừng → số liệu báo cáo có thể thiếu
   const [customers, setCustomers] = useState(() => nho?.customers ?? [])
   const [profiles, setProfiles] = useState(() => nho?.profiles ?? [])
@@ -58,6 +60,7 @@ export default function BaoCaoPage({ currentProfile }) {
   async function load() {
     if (!daCoDuLieu.current) setLoading(true)   // đã có số liệu lần trước → tải ngầm, không nháy "Đang tải..."
     setLoiTai(null)
+    setTaiNgam(true)
     const chiCuaMinh = laSale(currentProfile)
     const truyVanProfiles = layNhanSu()
     // Sale không xem trực tiếp được khách/nhật ký của đồng nghiệp: dùng hàm team_* (chỉ trả số liệu, không có tên/SĐT khách)
@@ -100,6 +103,7 @@ export default function BaoCaoPage({ currentProfile }) {
       ghiNho('bao-cao', currentProfile.id, { customers: a.data, profiles: b.data, cs: c.data, logs: d.data, soMt: e.data, chonMt: f.data })
     }
     setLoading(false)
+    setTaiNgam(false)
   }
   // Marketing không dùng các tab cần dữ liệu này → không tải (tiết kiệm Egress)
   // oxlint-disable-next-line react-hooks/exhaustive-deps, react/set-state-in-effect -- chỉ tải 1 lần khi mở trang
@@ -125,6 +129,7 @@ export default function BaoCaoPage({ currentProfile }) {
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
+      <VachTaiNgam dang={!loading && taiNgam} />
       <div className="flex gap-1 border-b border-slate-200 bg-white px-8 pt-3">
         {dsTab.map((t) => (
           <button key={t.key} onClick={() => { setTab(t.key); if (t.key === 'muc_tieu' && ky === 'tat_ca') setKy('thang_nay') }}
@@ -185,7 +190,7 @@ export default function BaoCaoPage({ currentProfile }) {
         {!loading && <CanhBaoTaiThieu loi={loiTai} onTaiLai={load} className="mx-8 mt-4" />}
 
         {loading ? (
-          <p className="py-16 text-center text-ink-400">Đang tải...</p>
+          <KhungBaoCao />
         ) : (
           <div className="space-y-5 p-8">
             {/* ===== 1. Tổng quan ===== */}

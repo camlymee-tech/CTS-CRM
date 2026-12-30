@@ -101,13 +101,15 @@ async function taiMocDoiTrangThai(supabase, statuses) {
 // Mọi bảng đều qua layHet → đủ dòng (trước đây nhật ký bị Supabase cắt ở 1.000 dòng dù xin 5.000).
 // error = lỗi tải đầu tiên (null nếu đủ) — không tính bảng báo cáo ADS, vì database chưa có bảng đó thì cứ coi là rỗng.
 export async function taiDuLieuNhacViec(supabase) {
-  const st = await supabase.from('customer_statuses').select('ma, ten, la_chot, active')
-  const [hd, dn, it, bc, lg] = await Promise.all([
+  // Chỉ "lần đổi trạng thái" cần biết danh sách trạng thái trước; các bảng khác tải luôn cùng lúc, không chờ
+  const truyVanTT = supabase.from('customer_statuses').select('ma, ten, la_chot, active').then((r) => r)
+  const [st, hd, dn, it, bc, lg] = await Promise.all([
+    truyVanTT,
     layHet(() => supabase.from('contracts').select('*').eq('trang_thai', 'hieu_luc').order('id')),
     layHet(() => supabase.from('orders').select('*').neq('trang_thai', 'huy').order('id')),
     layHet(() => supabase.from('order_items').select('order_id, ten_dich_vu').order('id')),
     layHet(() => supabase.from('ads_bao_cao').select('*').order('id')),   // chưa chạy SQL thì trả rỗng, không sao
-    taiMocDoiTrangThai(supabase, st.data || []),
+    truyVanTT.then((r) => taiMocDoiTrangThai(supabase, r.data || [])),
   ])
   return {
     hopDong: hd.data || [], don: dn.data || [], items: it.data || [], baoCao: bc.data || [], statuses: st.data || [], logs: lg.data || [],

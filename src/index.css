@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Sora", "Inter", sans-serif;
-  --font-body: "Inter", sans-serif;
+  --font-display: "Sora Variable", "Inter Variable", sans-serif;
+  --font-body: "Inter Variable", sans-serif;
 
   --color-navy-950: #0a2463;
   --color-navy-900: #0d2f80;
@@ -45,6 +45,31 @@ h1, h2, h3, .font-display {
 /* Khung bàn phím gọi của Callio: đẩy lên trên nút tròn (nút cao 60px, cách đáy 8px) để không bị lẹm */
 #callio-widget-call {
   bottom: 64px !important;
+}
+
+/* Vạch "đang cập nhật số liệu" trên đầu màn hình (components/choTai.jsx). Chờ 0,4 giây mới hiện: tải nhanh thì không nháy. */
+.vach-tai-ngam {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 3px;
+  z-index: 60;
+  overflow: hidden;
+  opacity: 0;
+  animation: vach-hien 0.2s ease-out 0.4s forwards;
+}
+.vach-tai-ngam::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 35%;
+  border-radius: 3px;
+  background: var(--color-coral-500);
+  animation: vach-chay 1.2s ease-in-out infinite;
+}
+@keyframes vach-hien { to { opacity: 1; } }
+@keyframes vach-chay { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+@media (prefers-reduced-motion: reduce) {
+  .vach-tai-ngam::after { width: 100%; animation: none; }
 }
 
 ::-webkit-scrollbar { width: 8px; height: 8px; }

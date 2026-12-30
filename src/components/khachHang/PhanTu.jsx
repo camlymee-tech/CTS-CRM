@@ -1,4 +1,5 @@
 // Tiêu đề cột kéo giãn / sắp xếp được và thẻ đếm khách theo trạng thái — dùng ở trang Khách hàng.
+import { O } from '../choTai'
 import { ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react'
 
 export function ThResize({ colKey, doRong, onResize, children, sapXep, dangSapXep, onSapXep, tieuDeNho }) {
@@ -42,6 +43,7 @@ export function ThResize({ colKey, doRong, onResize, children, sapXep, dangSapXe
   )
 }
 
+// value = null: chưa tải xong → ô xám (không hiện số 0 gây hiểu nhầm)
 export function StatCard({ label, value, active = false, onClick }) {
   return (
     <button
@@ -52,7 +54,9 @@ export function StatCard({ label, value, active = false, onClick }) {
       }`}
     >
       <p className={`text-[11px] font-medium leading-tight ${active ? 'text-white/60' : 'text-ink-400'}`}>{label}</p>
-      <p className={`mt-1 font-display text-xl font-bold ${active ? 'text-white' : 'text-navy-900'}`}>{value}</p>
+      {value === null
+        ? <O className={`my-1.5 h-5 w-10 ${active ? 'bg-white/20' : ''}`} />
+        : <p className={`mt-1 font-display text-xl font-bold ${active ? 'text-white' : 'text-navy-900'}`}>{value}</p>}
     </button>
   )
 }

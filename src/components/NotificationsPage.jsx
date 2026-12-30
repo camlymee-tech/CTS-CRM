@@ -4,6 +4,7 @@ import { laAdmin as vaiLaAdmin, laLeader as vaiLaLeader, laQuanLy, locNhanSu } f
 import { supabase } from '../supabaseClient'
 import { layNhanSu } from '../lib/nhanSu'
 import { Button, Input, Textarea, Select, Badge, Modal } from './ui'
+import { KhungThongBao, VachTaiNgam } from './choTai'
 import { loiDeHieu } from '../lib/loi'
 
 const LOAI = {
@@ -31,6 +32,7 @@ export default function NotificationsPage({ currentProfile, onRead }) {
   const [reads, setReads] = useState(new Set())
   const [birthdays, setBirthdays] = useState([])
   const [loading, setLoading] = useState(true)
+  const [taiNgam, setTaiNgam] = useState(false)   // tải lại sau khi lưu: giữ danh sách đang hiện, chỉ có vạch chạy trên đầu
   const [showCompose, setShowCompose] = useState(false)
 
   const isAdmin = vaiLaAdmin(currentProfile)
@@ -40,7 +42,7 @@ export default function NotificationsPage({ currentProfile, onRead }) {
   useEffect(() => { load() }, [])
 
   async function load() {
-    setLoading(true)
+    setTaiNgam(true)
     const [{ data: notis }, { data: readRows }, { data: profs }, { data: an }] = await Promise.all([
       supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(100),
       supabase.from('notification_reads').select('notification_id').eq('user_id', currentProfile.id),
@@ -52,6 +54,7 @@ export default function NotificationsPage({ currentProfile, onRead }) {
     setReads(new Set((readRows || []).map((r) => r.notification_id)))
     setBirthdays(sinhNhatHomNay(profs))
     setLoading(false)
+    setTaiNgam(false)
   }
 
   async function markRead(id) {
@@ -106,11 +109,12 @@ export default function NotificationsPage({ currentProfile, onRead }) {
 
   return (
     <div className="flex-1 overflow-y-auto">
+      <VachTaiNgam dang={!loading && taiNgam} />
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-8 py-5">
         <div>
           <h1 className="font-display text-xl font-bold text-navy-900">Thông báo</h1>
           <p className="text-sm text-ink-600">
-            {soChuaDoc > 0 ? `${soChuaDoc} thông báo chưa đọc` : 'Bạn đã đọc hết thông báo'}
+            {loading ? 'Đang tải thông báo…' : soChuaDoc > 0 ? `${soChuaDoc} thông báo chưa đọc` : 'Bạn đã đọc hết thông báo'}
           </p>
         </div>
         <div className="flex gap-2">
@@ -146,7 +150,7 @@ export default function NotificationsPage({ currentProfile, onRead }) {
 
       <div className="mx-8 my-6 space-y-3">
         {loading ? (
-          <p className="py-8 text-center text-ink-400">Đang tải...</p>
+          <KhungThongBao />
         ) : items.length === 0 ? (
           <p className="py-8 text-center text-ink-400">Chưa có thông báo nào.</p>
         ) : items.map((n) => {

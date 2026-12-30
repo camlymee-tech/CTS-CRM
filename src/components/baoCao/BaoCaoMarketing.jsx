@@ -11,6 +11,7 @@ import { xuatBangXlsx } from '../../lib/baoCaoXlsx'
 import { hienPt2 } from '../../lib/baoCao'
 import { KY_MKT, khoangKyMkt, tenKyMkt, tinhBaoCaoMkt, hienThoiGian, duLieuExcelMkt } from '../../lib/baoCaoMarketing'
 import { Select, Input } from '../ui'
+import { KhungBaoCao } from '../choTai'
 import { TheKpi } from './PhanTuBaoCao'
 import { MaTranChotDon } from './BangChiSo'
 
@@ -135,7 +136,7 @@ export default function BaoCaoMarketing({ currentProfile }) {
       {loi && <p className="mx-8 mt-4 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-700">{loi}</p>}
 
       {loading ? (
-        <p className="py-16 text-center text-ink-400">Đang tải...</p>
+        <KhungBaoCao soThe={6} />
       ) : duLieu && (
         <div className="space-y-5 p-8">
           <p className="text-sm text-ink-600">

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Phone, PhoneCall, PhoneOutgoing, PhoneIncoming, PhoneOff, CircleCheck, Clock, CalendarClock, Play, FileDown } from 'lucide-react'
 import { goiHamCallio } from '../../lib/callio'
 import { Badge } from '../ui'
+import { KhungDong } from '../choTai'
 
 // Hộp xác nhận trước khi gọi — Callio nhận số là tự quay luôn, nên phải hỏi để tránh gọi nhầm.
 // Enter = Gọi (nút được focus sẵn), Esc hoặc bấm ra ngoài = Huỷ.
@@ -67,7 +68,7 @@ export default function NhatKyCuocGoi({ ds, dangTai, loi, onTaiLai, customerId, 
   }
 
   if (dangTai) {
-    return <p className="py-10 text-center text-sm text-ink-400">Đang tải cuộc gọi từ Callio...</p>
+    return <KhungDong soDong={4} chu="Đang lấy cuộc gọi từ Callio…" onThuLai={onTaiLai} />
   }
   if (loi) {
     const chuaKetNoi = loi.code === 'chua_ket_noi' || loi.code === 'chua_trien_khai'

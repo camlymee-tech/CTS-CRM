@@ -2,11 +2,13 @@ import { loiDauTien } from '../lib/layHet'
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { docNho, ghiNho } from '../lib/nhoTrang'
 import { taiKhach, xepTheoNgayHen } from '../lib/khoKhach'
+import { laySan } from '../lib/taiSan'
 import { Phone, CalendarCheck, CircleCheck, BarChart3 } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { layNhanSu } from '../lib/nhanSu'
 import { laAdmin, laQuanLy, nhanSuXemDuoc, locNhanSu, phongCuaNguoi } from '../lib/quyen'
 import { Select, Badge, CanhBaoTaiThieu } from './ui'
+import { KhungChecklist, VachTaiNgam } from './choTai'
 import CustomerDetail from './CustomerDetail'
 import OrderForm from './OrderForm'
 import BaoCaoAdsModal from './BaoCaoAdsModal'
@@ -24,6 +26,7 @@ export default function ChecklistPage({ currentProfile, onDoiViec }) {
   const [customers, setCustomers] = useState(() => nho?.customers ?? [])
   const [profiles, setProfiles] = useState(() => nho?.profiles ?? [])
   const [loading, setLoading] = useState(!nho)
+  const [taiNgam, setTaiNgam] = useState(0)   // số lượt đang tải (kể cả tải ngầm) → vạch chạy trên đầu màn hình
   const [loiTai, setLoiTai] = useState(null)   // tải lỗi giữa chừng → danh sách việc có thể thiếu
   const [filterSale, setFilterSale] = useState('')
   const [filterPhong, setFilterPhong] = useState('')   // chỉ admin: lọc theo phòng ban
@@ -47,10 +50,11 @@ export default function ChecklistPage({ currentProfile, onDoiViec }) {
     // Đã có dữ liệu (lần trước mở trang, hoặc tải lại sau khi lưu) → tải ngầm, trang vẫn hiện, không nháy "Đang tải..."
     if (!daCoDuLieu.current) setLoading(true)
     setLoiTai(null)
+    setTaiNgam((n) => n + 1)
     const [kqKhach, kqNhanSu, du] = await Promise.all([
-      taiKhach(currentProfile.id).then((kq) => ({ ...kq, data: kq.data && xepTheoNgayHen(kq.data) })),   // kho khách dùng chung: lần sau chỉ tải khách thay đổi
+      laySan('khach', currentProfile.id, () => taiKhach(currentProfile.id)).then((kq) => ({ ...kq, data: kq.data && xepTheoNgayHen(kq.data) })),   // kho khách dùng chung: lần sau chỉ tải khách thay đổi
       layNhanSu(),
-      taiDuLieuNhacViec(supabase),   // hợp đồng, đơn, báo cáo ADS, nhật ký đổi trạng thái — đủ dòng
+      laySan('nhac-viec', currentProfile.id, () => taiDuLieuNhacViec(supabase)),   // hợp đồng, đơn, báo cáo ADS, nhật ký đổi trạng thái — đủ dòng
     ])
     const loi = loiDauTien(kqKhach, kqNhanSu, du)
     setLoiTai(loi)
@@ -68,6 +72,7 @@ export default function ChecklistPage({ currentProfile, onDoiViec }) {
       })
     }
     setLoading(false)
+    setTaiNgam((n) => n - 1)
   }
 
   // Đưa số việc cần nhắc cho huy hiệu ở menu, tính từ dữ liệu vừa tải (App khỏi tải lại lần nữa).
@@ -109,6 +114,7 @@ export default function ChecklistPage({ currentProfile, onDoiViec }) {
 
   return (
     <div className="flex-1 overflow-y-auto">
+      <VachTaiNgam dang={!loading && taiNgam > 0} />
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-8 py-5">
         <div>
           <h1 className="font-display text-xl font-bold text-navy-900">Checklist hôm nay</h1>
@@ -136,7 +142,7 @@ export default function ChecklistPage({ currentProfile, onDoiViec }) {
       {!loading && <CanhBaoTaiThieu loi={loiTai} onTaiLai={load} className="mx-8 mt-4" />}
 
       {loading ? (
-        <p className="py-16 text-center text-ink-400">Đang tải...</p>
+        <KhungChecklist />
       ) : (
         <div className="space-y-4 p-8">
           <MucTieuNgay currentProfile={currentProfile} customers={customers} onMoKhach={setXemKhach} phong={filterPhong} />

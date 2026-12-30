@@ -7,6 +7,7 @@ import { layNhanSu } from '../lib/nhanSu'
 import { loiDeHieu } from '../lib/loi'
 import { laAdmin, laLeader, laMarketing, nhanSuXemDuoc } from '../lib/quyen'
 import { Button, Select, Badge, CanhBaoTaiThieu } from './ui'
+import { KhungDong, O, VachTaiNgam } from './choTai'
 import { useTrangThai } from '../lib/StatusContext'
 import OrderForm from './OrderForm'
 import DanhSachBaoGia from './DanhSachBaoGia'
@@ -48,10 +49,12 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
   const [donHang, setDonHang] = useState([])
   const [profiles, setProfiles] = useState([])
   const [loading, setLoading] = useState(true)
+  const [daTaiCho, setDaTaiCho] = useState(null)   // mã khách đã tải xong lần đầu: từ đó tải lại ngầm, không che nội dung đang xem
   const [loiTai, setLoiTai] = useState({})   // lỗi tải từng phần { cs, nk, ns, don } — để không hiện nhầm thành "0 lượt"
   const [msg, setMsg] = useState('')
   const [donMoi, setDonMoi] = useState(false)
 
+  const chuaTai = daTaiCho !== customer.id
   const cuaMinh = customer.sale_id === currentProfile?.id
   const chung = laKhachChung(customer)
   const isAdmin = laAdmin(currentProfile)
@@ -89,6 +92,7 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
     if (!don.error) setDonHang(don.data || [])
     setLoiTai({ cs: cs.error, nk: nk.error, ns: ns.error, don: don.error })
     setLoading(false)
+    setDaTaiCho(customer.id)
   }
 
   const tenNguoi = (id) => profiles.find((p) => p.id === id)?.full_name || 'Không rõ'
@@ -254,7 +258,7 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
   const chuaBietNK = !!loiTai.nk && logs.length === 0
   const TABS = [
     { key: 'thong_tin', label: 'Thông tin' },
-    { key: 'cham_soc', label: `Chăm sóc (${chuaBietCS ? '?' : interactions.length})` },
+    { key: 'cham_soc', label: `Chăm sóc (${chuaTai ? '…' : chuaBietCS ? '?' : interactions.length})` },
     { key: 'cuoc_goi', label: dangTaiGoi ? 'Cuộc gọi (…)' : cuocGoi && !loiGoi ? `Cuộc gọi (${cuocGoi.length})` : 'Cuộc gọi' },
     { key: 'bao_gia', label: `Báo giá (${demBG ?? '?'})` },
     { key: 'nhat_ky', label: 'Nhật ký' },
@@ -271,6 +275,7 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
           }} />
       )}
       <div className="relative grid h-full max-h-[920px] w-full max-w-6xl grid-cols-1 overflow-y-auto overflow-x-hidden rounded-2xl bg-white shadow-2xl sm:grid-cols-[280px_1fr] sm:overflow-hidden">
+        <VachTaiNgam dang={!chuaTai && loading} />
         {/* Nút đóng: luôn ở góc phải trên của popup */}
         <button type="button" onClick={() => { if (roiHoSoDuoc()) onClose() }} title="Đóng"
           className="absolute right-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-ink-600 transition hover:bg-rose-100 hover:text-rose-600">
@@ -352,13 +357,13 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
 
           <div className="mt-4 rounded-xl border border-slate-100 bg-white p-3">
             <p className="text-xs text-ink-400">Sale phụ trách</p>
-            <p className="text-sm font-medium text-navy-900">{tenNguoi(customer.sale_id)}</p>
+            {chuaTai ? <O className="mt-1 h-4 w-28" /> : <p className="text-sm font-medium text-navy-900">{tenNguoi(customer.sale_id)}</p>}
           </div>
 
           <div className="mt-3 grid grid-cols-3 gap-2 text-center">
             <StatTile label="Liên hệ gần nhất" value={customer.ngay_lien_he_gan_nhat || '—'} />
-            <StatTile label="Lượt chăm sóc" value={chuaBietCS ? '?' : interactions.length} />
-            <StatTile label="Giá trị đơn" value={loiTai.don && donHang.length === 0 ? '?' : formatVnd(tongGiaTriDon)} small />
+            <StatTile label="Lượt chăm sóc" value={chuaTai ? '…' : chuaBietCS ? '?' : interactions.length} />
+            <StatTile label="Giá trị đơn" value={chuaTai ? '…' : loiTai.don && donHang.length === 0 ? '?' : formatVnd(tongGiaTriDon)} small />
           </div>
 
           <div className="mt-3 space-y-2 text-sm">
@@ -392,7 +397,7 @@ export default function CustomerDetail({ customer: khachBanDau, currentProfile, 
           </div>
 
         <div className="flex-1 overflow-y-auto px-6 py-4">
-          {loading ? <p className="text-sm text-ink-400">Đang tải...</p> : (
+          {chuaTai ? <KhungDong soDong={5} onThuLai={load} /> : (
             <>
               <CanhBaoTaiThieu loi={loiTai.cs || loiTai.nk || loiTai.ns || loiTai.don} onTaiLai={() => { load(); setLamMoiBG((n) => n + 1) }} className="mb-4" />
               {tab === 'thong_tin' && (
