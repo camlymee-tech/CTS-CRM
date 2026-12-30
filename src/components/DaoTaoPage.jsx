@@ -5,6 +5,7 @@ import { layHet } from '../lib/layHet'
 import { layNhanSu } from '../lib/nhanSu'
 import { laAdmin, laQuanLy, locNhanSu } from '../lib/quyen'
 import { Button, Input, Select, Textarea, Modal } from './ui'
+import { KhungTrang } from './choTai'
 import DocumentFiles from './DocumentFiles'
 import { loiDeHieu } from '../lib/loi'
 
@@ -87,7 +88,7 @@ export default function DaoTaoPage({ currentProfile }) {
     return baiCuaNgay(n).filter((b) => ids.has(b.id)).length
   }
 
-  if (loading) return <div className="flex-1 p-8 text-sm text-ink-400">Đang tải...</div>
+  if (loading) return <KhungTrang trang="daotao" />
 
   // Trang học riêng của từng bài (mở khi bấm vào bài trong danh sách)
   if (mo) {

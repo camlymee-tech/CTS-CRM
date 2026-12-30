@@ -23,6 +23,7 @@ không tự ý refactor lớn. Mọi chữ hiện cho người dùng viết bằ
 | Danh sách nhân sự | `layNhanSu()` trong `src/lib/nhanSu.js` (nhớ tạm 1 phút) | `supabase.from('profiles').select(...)` ở từng trang |
 | Danh sách khách đủ cột (Khách hàng, Checklist, Báo cáo của quản trị/leader) | `taiKhach(uid)` trong `src/lib/khoKhach.js` — nhớ trong tab, lần sau chỉ tải khách thêm/sửa (`updated_at`) + so "vân tay" (hàm DB `van_tay_khach`) | `layHet(() => supabase.from('customers').select('*'))` — mỗi lần ~1 MB, ngốn Egress gói miễn phí |
 | Lấy hơn 1.000 dòng | `layHet(() => query)` trong `src/lib/layHet.js` (query phải có `.order` theo cột không trùng, vd. `id`) | gọi thẳng, hoặc `.limit(5000)` — Supabase vẫn chỉ trả 1.000 dòng, mất dữ liệu không báo |
+| Màn hình chờ | `src/components/choTai.jsx`: khung xám theo dáng trang (`KhungTrang`, `KhungBang`, `KhungDong`, `DongBangCho`…), `VachTaiNgam` khi đã có số liệu và đang tải bản mới (tải lại sau khi lưu thì giữ nội dung đang hiện), `BaoCham` tự báo sau 8 giây | viết chữ "Đang tải..." trơ, hoặc hiện số 0 khi chưa tải xong |
 | Trạng thái khách (tên, màu, khách chung, đã chốt…) | `useTrangThai()` trong `src/lib/StatusContext.jsx` (phần tải dữ liệu ở `StatusProvider.jsx`) | viết cứng mã trạng thái |
 
 Đang sửa file nào mà thấy chỗ viết tay như cột "Đừng" thì đổi sang hàm dùng chung luôn (gom dần, không làm đợt lớn).
@@ -76,6 +77,9 @@ Deploy bằng cách dán code vào Supabase Dashboard → Edge Functions.
 - Trang Khách hàng lấy hết khách (qua kho `lib/khoKhach.js`) rồi lọc / phân trang trên trình duyệt (~9.000 khách, 12/2026). Cột nhật ký /
   chăm sóc gần nhất + số lượt lấy qua `lib/tomTatKhach.js` (hàm DB `tom_tat_khach_tu`, migration 56: lần sau chỉ trả khách có hoạt động mới,
   tổng lượt chăm sóc lệch hoặc quá 30 phút thì tải lại hết; chưa có hàm thì dùng `tom_tat_khach` / cách cũ).
+- Mở CRM lần đầu: App tải mã + dữ liệu trang đang mở (Checklist / Khách hàng) cùng lúc với hồ sơ người đăng nhập (`lib/taiSan.js`: `datSan` / `laySan`, mỗi kết quả dùng 1 lần).
+  Phông chữ nằm trong `src/assets/phong` (không gọi Google Fonts).
+- Từ 30/12/2026 dùng gói Supabase Pro + máy Micro (Egress 250 GB/tháng, sao lưu hằng ngày), vẫn giữ nếp tiết kiệm bên dưới.
 - **Egress gói Supabase miễn phí chỉ 5 GB/tháng** (12/2026 đã dùng ~2 GB sau ~1 tuần). Đừng thêm chỗ tải hết một bảng lớn mỗi lần mở trang /
   mỗi lần đếm: tải đúng phần cần (lọc ở database, hàm DB trả kết quả gọn) hoặc chỉ tải phần đổi.
 - Nhắc việc (trang Checklist + số trên menu): dữ liệu tải bằng `taiDuLieuNhacViec`, đếm bằng `demViecCan` (`lib/nhacViec.js`).

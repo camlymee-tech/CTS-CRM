@@ -10,6 +10,7 @@ import { dinhDangNgay } from '../../lib/ngay'
 import { loiDeHieu } from '../../lib/loi'
 import { useTrangThai } from '../../lib/StatusContext'
 import { Modal } from '../ui'
+import { KhungBang } from '../choTai'
 import { cacKy, tinhTrangKy, docLogs, tinhKy, dongNgayDiLam, ketQua, docSanLuong, hienSo, MUC_TIEU } from '../../lib/danhGiaNvMoi'
 
 const MAU_NHAN = {
@@ -258,7 +259,7 @@ export default function DanhGiaNvMoi({ currentProfile }) {
         </p>
       )}
       {loi && <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{loi}</p>}
-      {dangTai && <p className="py-10 text-center text-ink-400">Đang tải...</p>}
+      {dangTai && <KhungBang soCot={4} soDong={6} className="rounded-2xl bg-white p-5 shadow-sm" onThuLai={() => tai(nv?.id, ky)} />}
 
       {nv && duLieu?.id === nv.id && soKy.length === 3 && (
         <>

@@ -5,12 +5,21 @@
     <link rel="icon" type="image/png" href="/favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>CTS CRM — Quản lý khách hàng</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <!-- Màu nền trong lúc chờ tải code: nền xanh như màn đăng nhập; máy đang có phiên đăng nhập thì hiện dáng khung CRM
+         (menu xanh bên trái) như KhungApp trong src/components/choTai.jsx, khỏi trắng màn hình. -->
+    <style>
+      #cho-mo { min-height: 100vh; background: #0a2463; }
+      #cho-mo.co-phien { background: linear-gradient(to right, #0a2463 240px, #f3f6fc 240px); }
+      body { margin: 0; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div id="cho-mo"></div></div>
+    <script>
+      try {
+        if (Object.keys(localStorage).some(function (k) { return /^sb-.+-auth-token$/.test(k) })) document.getElementById('cho-mo').className = 'co-phien'
+      } catch (e) { /* trình duyệt chặn bộ nhớ: để nền xanh */ }
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

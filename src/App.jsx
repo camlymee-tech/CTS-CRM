@@ -1,15 +1,19 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from './supabaseClient'
-import { ganPhongQuanLy } from './lib/nhanSu'
+import { ganPhongQuanLy, layNhanSu } from './lib/nhanSu'
 import { StatusProvider } from './lib/StatusProvider'
 import Login from './components/Login'
 import ResetPassword from './components/ResetPassword'
 import Sidebar from './components/Sidebar'
-import { demNhacViec, choDemLai } from './lib/nhacViec'
+import { demNhacViec, choDemLai, taiDuLieuNhacViec } from './lib/nhacViec'
 import { loiDeHieu } from './lib/loi'
 import { useDanhMuc } from './lib/danhMuc'
 import { laAdmin, laQuanLy, laMarketing } from './lib/quyen'
-import { xoaHetNho } from './lib/nhoTrang'
+import { docNho, xoaHetNho } from './lib/nhoTrang'
+import { datSan } from './lib/taiSan'
+import { taiKhach } from './lib/khoKhach'
+import { taiTomTatKhach } from './lib/tomTatKhach'
+import { KhungApp, KhungTrang } from './components/choTai'
 
 // Mỗi trang chỉ tải khi người dùng mở trang đó (lần đầu vào app nhẹ hơn)
 // Số việc cần nhắc khi chưa đếm (uid = người được đếm; trống = chưa của ai)
@@ -50,8 +54,21 @@ function trangTuDiaChi() {
   return (m && Object.keys(DUONG_DAN).find((k) => DUONG_DAN[k] === m[1])) || 'checklist'
 }
 
-function DangTaiTrang() {
-  return <div className="flex flex-1 items-center justify-center text-sm text-ink-400">Đang tải...</div>
+// Máy này đang có phiên đăng nhập (Supabase nhớ trong localStorage)?
+// Có → hiện ngay khung CRM và tải luôn mã trang đang mở; không → sắp hiện màn đăng nhập, chỉ để nền xanh.
+function coPhien() {
+  try { return Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k)) } catch { return false }
+}
+if (coPhien()) NAP_TRANG[trangTuDiaChi()]().catch(() => { /* lỗi mạng: lúc vẽ trang sẽ tải lại */ })
+
+// Tải dữ liệu trang đang mở cùng lúc với hồ sơ người đăng nhập (chỉ lần đầu mở CRM). Quyền xem do database quyết định theo
+// người đăng nhập, không phụ thuộc hồ sơ → kết quả giống hệt trang tự tải.
+function taiSanTrang(trang, uid) {
+  if (docNho('kho-khach', uid) || !['checklist', 'customers'].includes(trang)) return
+  layNhanSu()
+  datSan('khach', uid, () => taiKhach(uid))
+  if (trang === 'checklist') datSan('nhac-viec', uid, () => taiDuLieuNhacViec(supabase))
+  else datSan('tom-tat', uid, () => taiTomTatKhach(uid))
 }
 
 export default function App() {
@@ -96,6 +113,7 @@ export default function App() {
     if (!uid) { lanHoSo.current = null; return }
     if (lanHoSo.current?.uid === uid && Date.now() - lanHoSo.current.luc < KIEM_TRA_HO_SO_MS) return
     let boQua = false
+    if (lanHoSo.current?.uid !== uid) taiSanTrang(trangTuDiaChi(), uid)
     supabase.from('profiles').select('*').eq('id', uid).single()
       .then(async ({ data: hoSo, error }) => {
         // Leader: gắn thêm danh sách phòng quản lý (bảng leader_phong_ban)
@@ -168,9 +186,7 @@ export default function App() {
     return () => clearTimeout(t)
   }, [loadViecCan, page, profile?.id, lanKiemTra])
 
-  if (session === undefined) {
-    return <div className="flex min-h-screen items-center justify-center bg-navy-950 text-white">Đang tải...</div>
-  }
+  if (session === undefined) return coPhien() ? <KhungApp trang={page} /> : <div className="min-h-screen bg-navy-950" />
 
   if (recovering && session) {
     return (
@@ -203,9 +219,7 @@ export default function App() {
   // Chờ có hồ sơ người đăng nhập rồi mới vẽ các trang: trang nào cũng cần biết "mình là ai"
   // (trước đây F5 ở trang Đào tạo đôi khi trắng trang vì trang vẽ trước khi hồ sơ tải xong).
   if (!profile) {
-    if (loiHoSo?.uid !== session.user.id) {
-      return <div className="flex min-h-screen items-center justify-center bg-navy-950 text-white">Đang tải...</div>
-    }
+    if (loiHoSo?.uid !== session.user.id) return <KhungApp trang={page} />
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-navy-950 px-4 text-center text-white">
         <p className="font-display text-lg font-semibold">Không tải được thông tin tài khoản</p>
@@ -232,7 +246,7 @@ export default function App() {
         viecCan={viecCanHien}
         onChangePassword={() => setRecovering(true)}
       />
-      <Suspense fallback={<DangTaiTrang />}>
+      <Suspense fallback={<KhungTrang trang={trang} />}>
       {trang === 'checklist' && <ChecklistPage currentProfile={profile} onDoiViec={nhanViecCan} />}
       {trang === 'customers' && <CustomerList currentProfile={profile} />}
       {trang === 'baocao' && <BaoCaoPage currentProfile={profile} />}

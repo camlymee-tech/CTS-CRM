@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Search, Pin, Pencil, Trash2, ExternalLink, ArrowLeft, Paperclip, Settings2, Check, X, Upload } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { Button, Input, Select, Textarea, Badge, Modal } from './ui'
+import { KhungNhom, VachTaiNgam } from './choTai'
 import DocumentFiles from './DocumentFiles'
 import { laAdmin, laLeader, laQuanLy } from '../lib/quyen'
 import { loiDeHieu } from '../lib/loi'
@@ -36,6 +37,7 @@ export default function DocumentsPage({ currentProfile }) {
   const [docs, setDocs] = useState([])
   const [soFile, setSoFile] = useState({})
   const [loading, setLoading] = useState(true)
+  const [taiNgam, setTaiNgam] = useState(false)   // tải lại sau khi lưu: giữ danh sách đang hiện, chỉ có vạch chạy trên đầu
   const [search, setSearch] = useState('')
   const [filterDM, setFilterDM] = useState('')
   const [showForm, setShowForm] = useState(false)
@@ -59,7 +61,7 @@ export default function DocumentsPage({ currentProfile }) {
   const classDM = (v) => DANH_MUC.find((d) => d.value === v)?.className ?? 'bg-slate-100 text-slate-600'
 
   async function load() {
-    setLoading(true)
+    setTaiNgam(true)
     const [{ data }, { data: fl }] = await Promise.all([
       supabase.from('documents').select('*')
         .order('ghim', { ascending: false }).order('created_at', { ascending: false }),
@@ -70,6 +72,7 @@ export default function DocumentsPage({ currentProfile }) {
     for (const f of fl || []) dem[f.document_id] = (dem[f.document_id] || 0) + 1
     setSoFile(dem)
     setLoading(false)
+    setTaiNgam(false)
   }
 
   async function remove(doc) {
@@ -156,6 +159,7 @@ export default function DocumentsPage({ currentProfile }) {
 
   return (
     <div className="flex-1 overflow-y-auto">
+      <VachTaiNgam dang={!loading && taiNgam} />
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-8 py-5">
         <div>
           <h1 className="font-display text-xl font-bold text-navy-900">Tài liệu</h1>
@@ -189,7 +193,7 @@ export default function DocumentsPage({ currentProfile }) {
 
       <div className="mx-8 my-6 space-y-6">
         {loading ? (
-          <p className="py-8 text-center text-ink-400">Đang tải...</p>
+          <KhungNhom />
         ) : nhom.length === 0 ? (
           <p className="py-8 text-center text-ink-400">
             {docs.length === 0 ? 'Chưa có tài liệu nào.' : 'Không tìm thấy tài liệu phù hợp.'}

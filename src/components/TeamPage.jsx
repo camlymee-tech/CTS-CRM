@@ -3,6 +3,7 @@ import { UserPlus, Lock, Unlock, Pencil, Link2, Trash2, Building2, X, KeyRound, 
 import { supabase } from '../supabaseClient'
 import { quenNhanSu, ganPhongQuanLy } from '../lib/nhanSu'
 import { Button, Input, Select, Badge, Modal } from './ui'
+import { DongBangCho, BaoCham, VachTaiNgam } from './choTai'
 import { laAdmin, laLeader, laMarketing, laQuanLy, laSale, tenVaiTro, nhanSuXemDuoc, phongCuaNguoi } from '../lib/quyen'
 import { loiDeHieu } from '../lib/loi'
 
@@ -17,6 +18,7 @@ export default function TeamPage({ currentProfile }) {
   const [dsPB, setDsPB] = useState([])  // danh sách phòng ban do quản trị tạo
   const [moPB, setMoPB] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [taiNgam, setTaiNgam] = useState(false)   // tải lại sau khi lưu: giữ danh sách đang hiện, chỉ có vạch chạy trên đầu
   const [showCreate, setShowCreate] = useState(false)
   const [editing, setEditing] = useState(null)
   const [message, setMessage] = useState('')
@@ -29,7 +31,7 @@ export default function TeamPage({ currentProfile }) {
   useEffect(() => { load() }, [])
 
   async function load() {
-    setLoading(true)
+    setTaiNgam(true)
     quenNhanSu()   // vừa thêm / sửa / khoá tài khoản -> các trang khác tải lại danh sách nhân sự mới
     const [{ data }, { data: pb }] = await Promise.all([
       supabase.from('profiles').select('*').order('created_at'),
@@ -42,6 +44,7 @@ export default function TeamPage({ currentProfile }) {
     const xem = nhanSuXemDuoc(currentProfile, ds)
     setProfiles(xem ? ds.filter((p) => xem.has(p.id)) : ds)
     setLoading(false)
+    setTaiNgam(false)
   }
 
   async function updateProfile(id, patch) {
@@ -104,6 +107,7 @@ export default function TeamPage({ currentProfile }) {
 
   return (
     <div className="flex-1 overflow-y-auto">
+      <VachTaiNgam dang={!loading && taiNgam} />
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-8 py-5">
         <div>
           <h1 className="font-display text-xl font-bold text-navy-900">Nhân sự</h1>
@@ -133,6 +137,7 @@ export default function TeamPage({ currentProfile }) {
         {tim.trim() && <span className="text-sm text-ink-600">{dsHienThi.length} / {profiles.length} nhân sự</span>}
       </div>
 
+      {loading && <BaoCham className="mx-8 mt-3" />}
       <div className="mx-8 mb-6 mt-3 overflow-x-auto rounded-2xl bg-white shadow-sm">
         <table className="w-full min-w-[900px] border-collapse text-sm">
           <thead>
@@ -149,7 +154,7 @@ export default function TeamPage({ currentProfile }) {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={8} className="px-5 py-8 text-center text-ink-400">Đang tải...</td></tr>
+              <DongBangCho soCot={8} soDong={10} td="border border-slate-200 px-5 py-3" cao="my-2.5 h-4" />
             ) : dsHienThi.length === 0 ? (
               <tr><td colSpan={8} className="px-5 py-8 text-center text-ink-400">Không tìm thấy nhân sự nào phù hợp.</td></tr>
             ) : dsHienThi.map((p) => {

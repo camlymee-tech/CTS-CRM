@@ -3,6 +3,7 @@ import { Phone, Plus, X, Target, CircleCheck, Lock, Clock } from 'lucide-react'
 import { supabase } from '../supabaseClient'
 import { layNhanSu } from '../lib/nhanSu'
 import { Button, Select, Badge } from './ui'
+import { KhungBang, KhungMucTieu, KhungDong } from './choTai'
 import { useTrangThai } from '../lib/StatusContext'
 import { homNayLocal } from '../lib/ngay'
 import { maChuaLienHe } from '../lib/nhacViec'
@@ -65,6 +66,7 @@ function MucTieuCuaToi({ nguoiDung, chuNhan, quanLy = false, nhung = false, cust
   const { statuses, tenTrangThai, classTrangThai } = useTrangThai()
   const [rows, setRows] = useState([])
   const [logs, setLogs] = useState([])
+  const [daTai, setDaTai] = useState(false)   // chưa tải xong lần đầu → khung chờ, không hiện số 0 / ô mục tiêu trống gây hiểu nhầm
   const [loi, setLoi] = useState('')
   const [tt, setTt] = useState('')   // trạng thái đang chọn để lọc danh sách khách
   const [chon, setChon] = useState('')
@@ -76,12 +78,14 @@ function MucTieuCuaToi({ nguoiDung, chuNhan, quanLy = false, nhung = false, cust
 
   async function load() {
     const dauNgay = new Date(); dauNgay.setHours(0, 0, 0, 0)
-    const [{ data: mt, error }, { data: lg }, { data: so }] = await Promise.all([
+    const [{ data: mt, error }, { data: lg }, { data: so, error: loiSo }] = await Promise.all([
       supabase.from('muc_tieu_ngay').select('*').eq('user_id', currentProfile.id).eq('ngay', homNay).order('created_at'),
       supabase.from('customer_logs').select('customer_id, user_id, hanh_dong, chi_tiet, created_at')
         .eq('hanh_dong', 'Đổi trạng thái').gte('created_at', dauNgay.toISOString()),
       supabase.from('muc_tieu_so').select('loai, muc_tieu').eq('user_id', currentProfile.id).eq('ngay', homNay),
     ])
+    // Tải số mục tiêu bị lỗi → giữ nguyên khung chờ / số đang hiện. Nếu để ô trống, bấm vào ô rồi rời đi sẽ xoá mất mục tiêu đã đặt.
+    if (loiSo) { setLoi('Chưa tải được mục tiêu: ' + loiDeHieu(loiSo)); return }
     setMucTieu({
       kh_nghe_may: so?.find((x) => x.loai === 'kh_nghe_may')?.muc_tieu ?? '',
       lien_he_lai: so?.find((x) => x.loai === 'lien_he_lai')?.muc_tieu ?? '',
@@ -90,6 +94,7 @@ function MucTieuCuaToi({ nguoiDung, chuNhan, quanLy = false, nhung = false, cust
     else setLoi('')
     setRows(mt || [])
     setLogs(lg || [])
+    setDaTai(true)
   }
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- tải lại khi danh sách khách đổi (load không cần làm điều kiện)
   useEffect(() => { load() }, [customers])
@@ -164,6 +169,16 @@ function MucTieuCuaToi({ nguoiDung, chuNhan, quanLy = false, nhung = false, cust
     if (error) { setLoi('Không bỏ được khách: ' + loiDeHieu(error)); return }
     load()
   }
+
+  if (!daTai && loi) {
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        <span className="flex-1">{loi}</span>
+        <Button variant="secondary" onClick={() => { setLoi(''); load() }} className="px-3 py-1.5">Tải lại</Button>
+      </div>
+    )
+  }
+  if (!daTai) return nhung ? <KhungDong soDong={2} onThuLai={load} /> : <KhungMucTieu />
 
   return (
     <div className={nhung ? '' : 'rounded-2xl bg-white p-5 shadow-sm'}>
@@ -362,7 +377,7 @@ function BaoCaoMucTieu({ customers, currentProfile, phong = '' }) {
         <input type="date" value={ngay} onChange={(e) => setNgay(e.target.value)}
           className="ml-auto rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-navy-900" />
       </div>
-      {loading ? <p className="py-6 text-center text-ink-400">Đang tải...</p> : (
+      {loading ? <KhungBang soCot={3} soDong={6} onThuLai={load} /> : (
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-sm">
             <thead>
